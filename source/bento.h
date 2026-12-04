@@ -42,6 +42,7 @@ struct Win {
 	void *st;
 	bool max;
 	int rx, ry, rw, rh;         // the rect to restore from maximized
+	int book;                   // 1, 2: a page held like a book (wm_book)
 };
 
 // wm.c
@@ -58,6 +59,8 @@ void wm_cycle(int dir);
 void wm_move(Win *w, int dx, int dy);
 void wm_resize(Win *w, int dw, int dh);
 void wm_toggle_max(Win *w);
+void wm_book(Win *w, int mode);   // 0: a window; 1/2: the whole top screen as a 240x400 page, turned for a console
+                                  // held on its side with the top screen on the left (1) or the right (2)
 void wm_key(int k);
 void wm_tick(void);
 void wm_draw(void);
@@ -98,6 +101,7 @@ void music_open(struct lua_State *L);       // bento.music, onto the bento table
 bool music_now(char *s, size_t n);          // what's playing, for the status bar; false when nothing is
 void music_toggle(void);                    // pause / go on
 void music_exit(void);
+void media_open(struct lua_State *L);       // bento.archive, bento.unpack, bento.image
 
 // net.c
 void net_init(void);

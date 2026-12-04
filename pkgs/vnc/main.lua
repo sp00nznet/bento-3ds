@@ -69,7 +69,7 @@ local function main()
   c:send(string.pack('>BxI2i4', 2, 1, 0))
   w:title('VNC - ' .. name)
 
-  local VW, VH = w:canvas(398, 205)
+  local VW, VH = w:canvas(398, 200)
   local vx, vy, px, py, mode = 0, 0, VW // 2, VH // 2, 'pointer'
   local function status()
     w:status(('%dx%d at %d,%d  %s mode (Ctrl+T: %s)'):format(fbw, fbh, vx, vy, mode, mode == 'pointer' and 'keys' or 'pointer'))

@@ -446,7 +446,78 @@ VNC_EXPECT = [
     r"launch Exit",
     r"\d quit$",
 ]
-VNC_SERVER_EXPECT = [r"^req full 0 0 398 205$", r"^ptr 159 102 1$", r"^ptr 159 102 0$", r"^req full 99 0 398 205$", r"^key 1 104$", r"^key 1 105$", r"^key 1 65293$", r"^auth ok$", r"^auth bad$"]
+VNC_SERVER_EXPECT = [r"^req full 0 0 398 200$", r"^ptr 159 100 1$", r"^ptr 159 100 0$", r"^req full 99 0 398 200$", r"^key 1 104$", r"^key 1 105$", r"^key 1 65293$", r"^auth ok$", r"^auth bad$"]
+
+COMICS = r"""wait 1000
+tap 265 54
+wait 300
+type comics
+key Enter
+wait 2500
+shot comics-list
+button DOWN
+button DOWN
+button A
+wait 5000
+shot comics-page1
+button DOWN
+wait 500
+button RIGHT
+wait 4000
+shot comics-page2
+type z
+wait 4000
+shot comics-whole
+type z
+wait 3000
+type r
+wait 4000
+shot comics-book-left
+button UP
+wait 4000
+type r
+wait 4000
+shot comics-book-right
+type r
+wait 3000
+type g
+type 3
+key Enter
+wait 4000
+shot comics-goto
+button B
+wait 1500
+button UP
+button A
+wait 3000
+button UP
+button A
+wait 1500
+button A
+wait 4000
+shot comics-photo
+button B
+wait 1000
+button X
+idle
+button START
+tap 265 166
+"""
+COMICS_EXPECT = [
+    r"\+ Pics/\n.*\+   Broken\.cbz\n.*\+   Test Comic\.cbz",
+    r"= 1/3  0%  fit width",                 # page1.jpg, 800x1200: 398 wide, taller than the window
+    r"= 1/3  37%  fit width",                # Down scrolled three quarters of a window
+    r"= 2/3  0%  fit width",                 # page2.png (Right)
+    r"= 2/3  whole page",                    # z
+    r"= 2/3  fit width$",                    # book mode: 240 wide, the whole page fits
+    r"= 2/3  fit width$(.*\n)*?.*= 1/3  fit width$",   # the D-pad's Up is Left, held like a book: back a page
+    r"= 3/3  0%  fit width",                 # g 3: page10.jpg, after page2 (natural order)
+    r"\+   Test Comic\.cbz  \(page 3\)",       # the place was kept
+    r"= Unrecognized archive format|= .*[Ff]ormat",   # Broken.cbz
+    r"= 1/2  ",                              # Pics/a photo.jpg, one of two pictures
+    r"launch Exit",
+    r"\d quit$",
+]
 
 MUSIC = r"""wait 1000
 tap 265 54
@@ -598,6 +669,33 @@ def net_setup(d, names=("gopher", "irc", "todo")):
     return proc, log
 
 
+def comics_setup(d):
+    """The comics package, a CBZ of ffmpeg's test patterns (page1, page2, page10, plus junk), a broken one, pictures."""
+    import zipfile
+    net_setup_pkgs(d, ("comics",))
+    sd = d.parent.parent
+    c = sd / "comics"
+    if c.exists():
+        shutil.rmtree(c)
+    (c / "Pics").mkdir(parents=True)
+    def pic(out, src, size):
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", f"{src}=size={size}", "-frames:v", "1", str(out)], check=True)
+    tmp = c / "tmp"
+    tmp.mkdir()
+    pic(tmp / "page1.jpg", "testsrc", "800x1200")
+    pic(tmp / "page2.png", "smptebars", "800x1200")
+    pic(tmp / "page10.jpg", "testsrc2", "600x2000")
+    with zipfile.ZipFile(c / "Test Comic.cbz", "w") as z:
+        for n in ("page10.jpg", "page2.png", "page1.jpg"):   # stored out of order: the reader sorts
+            z.write(tmp / n, "Test/" + n)
+        z.writestr("__MACOSX/Test/._page1.jpg", b"junk")
+        z.writestr("Test/info.txt", "not a page")
+    (c / "Broken.cbz").write_bytes(b"this is not a zip " * 100)
+    pic(c / "Pics" / "a photo.jpg", "testsrc", "1600x1200")
+    pic(c / "Pics" / "b drawing.png", "rgbtestsrc", "320x240")
+    shutil.rmtree(tmp)
+
+
 def music_setup(d):
     """The music package, songs made by ffmpeg in sdmc:/music, and a stand-in DSP firmware (Azahar's DSP is HLE)."""
     net_setup_pkgs(d, ("music",))
@@ -683,7 +781,7 @@ def from_bmp(bmp, png):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("mode", choices=["tour", "shell", "pkg", "net", "gemini", "vnc", "music", "title", "script"])
+    ap.add_argument("mode", choices=["tour", "shell", "pkg", "net", "gemini", "vnc", "music", "comics", "title", "script"])
     ap.add_argument("--script", help="script mode: an autopilot file to run (no checks)")
     ap.add_argument("--secs", type=int, default=120)
     ap.add_argument("--pkgs", default="", help="script mode: packages from pkgs/ to install first, comma-separated")
@@ -694,7 +792,7 @@ def main():
     if a.mode == "title":
         auto.unlink(missing_ok=True)
     else:
-        auto.write_text(Path(a.script).read_text() if a.mode == "script" else {"tour": TOUR, "shell": SHELL, "pkg": PKG, "net": NET, "gemini": GEMINI, "vnc": VNC, "music": MUSIC}[a.mode])
+        auto.write_text(Path(a.script).read_text() if a.mode == "script" else {"tour": TOUR, "shell": SHELL, "pkg": PKG, "net": NET, "gemini": GEMINI, "vnc": VNC, "music": MUSIC, "comics": COMICS}[a.mode])
     server = None
     irc_log = None
     if a.mode == "pkg":
@@ -703,6 +801,8 @@ def main():
         server, irc_log = net_setup(d)
     if a.mode == "music":
         music_setup(d)
+    if a.mode == "comics":
+        comics_setup(d)
     if a.pkgs:
         net_setup_pkgs(d, a.pkgs.split(","))
     if a.mode == "vnc":
@@ -750,7 +850,7 @@ def main():
         (d / junk).unlink(missing_ok=True)
     if (d / "t").is_dir():
         (d / "t").rmdir()
-    missing = [e for e in {"tour": EXPECT, "shell": SHELL_EXPECT, "pkg": PKG_EXPECT, "net": NET_EXPECT, "gemini": GEMINI_EXPECT, "vnc": VNC_EXPECT, "music": MUSIC_EXPECT}[a.mode] if not re.search(e, text, re.M | re.S)]
+    missing = [e for e in {"tour": EXPECT, "shell": SHELL_EXPECT, "pkg": PKG_EXPECT, "net": NET_EXPECT, "gemini": GEMINI_EXPECT, "vnc": VNC_EXPECT, "music": MUSIC_EXPECT, "comics": COMICS_EXPECT}[a.mode] if not re.search(e, text, re.M | re.S)]
     if a.mode == "gemini":   # what BENTO remembered must be the servers' real certificates
         real = dict(l.split() for l in Path(str(irc_log) + ".fingerprints").read_text().splitlines())
         kh = (d / "data" / "gemini" / "known_hosts").read_text() if (d / "data" / "gemini" / "known_hosts").exists() else ""

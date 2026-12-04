@@ -180,7 +180,7 @@ static void render(void) {
 	C2D_TargetClear(top, C_DESK);
 	C2D_SceneBegin(top);
 	wm_draw();
-	status_bar();
+	if (!(wm_top() && wm_top()->book)) status_bar();   // a page has the whole screen
 	C2D_TargetClear(bot, C_DESK);
 	C2D_SceneBegin(bot);
 	memcpy(taskbar_wins, wins, sizeof wins);

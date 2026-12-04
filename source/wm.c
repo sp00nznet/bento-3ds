@@ -39,6 +39,7 @@ Win *wm_open(const App *app, void *st, const char *title, int w, int h) {
 	n->x = 8 + cascade * 16; n->y = DESK_Y + 6 + cascade * 12;
 	cascade = (cascade + 1) % 6;
 	if (n->y + n->h > 240) n->y = 240 - n->h;   // a new window starts wholly on screen
+	if (n->x + n->w > 400) n->x = 400 - n->w;
 	clamp(n);
 	wins[nwins++] = n;
 	return n;
@@ -94,6 +95,19 @@ void wm_toggle_max(Win *w) {
 	w->max = !w->max;
 }
 
+// Book mode: the window's rect becomes a 240x400 page (its client area exactly: the title bar is off the top) and it
+// is drawn turned, filling the top screen. It counts as maximized, so moving and resizing leave it alone.
+void wm_book(Win *w, int mode) {
+	if (!w || mode == w->book) return;
+	if (mode && !w->book) {
+		if (w->max) wm_toggle_max(w);
+		w->rx = w->x; w->ry = w->y; w->rw = w->w; w->rh = w->h;
+		w->x = -1; w->y = -TITLE_H - 1; w->w = 242; w->h = 400 + TITLE_H + 4;
+		w->max = true;
+	} else if (!mode) { w->x = w->rx; w->y = w->ry; w->w = w->rw; w->h = w->rh; w->max = false; }
+	w->book = mode;
+}
+
 void wm_tick(void) {   // over a copy: a tick may open windows
 	Win *snap[MAX_WIN];
 	int n = nwins;
@@ -101,7 +115,15 @@ void wm_tick(void) {   // over a copy: a tick may open windows
 	for (int i = 0; i < n; i++) if (index_of(snap[i]) >= 0 && snap[i]->app->tick) snap[i]->app->tick(snap[i]);
 }
 
-void wm_key(int k) { Win *w = wm_top(); if (w && w->app->key) w->app->key(w, k); }
+void wm_key(int k) {
+	Win *w = wm_top();
+	if (!w || !w->app->key) return;
+	if (w->book && k >= K_UP && k <= K_RIGHT) {   // the D-pad turned with the console: up, down, left, right as held
+		static const int TURN[2][4] = { { K_LEFT, K_RIGHT, K_DOWN, K_UP }, { K_RIGHT, K_LEFT, K_UP, K_DOWN } };   // of up, down, left, right
+		k = TURN[w->book - 1][k - K_UP];
+	}
+	w->app->key(w, k);
+}
 
 void wm_title(Win *w, const char *fmt, ...) {
 	va_list ap;
@@ -134,12 +156,23 @@ static void draw_win(Win *w, bool focused) {
 	if (w->app->draw) w->app->draw(w);
 }
 
+static void draw_book(Win *w) {   // (x, y) on the page lands at (400 - y, x) on the screen, or (y, 240 - x)
+	C2D_ViewReset();
+	if (w->book == 1) { C2D_ViewTranslate(400, 0); C2D_ViewRotate(C3D_Angle(0.25f)); }
+	else { C2D_ViewTranslate(0, 240); C2D_ViewRotate(C3D_Angle(-0.25f)); }
+	C2D_DrawRectSolid(0, 0, 0.5f, 240, 400, C_WIN);
+	if (w->app->draw) w->app->draw(w);
+	C2D_ViewReset();
+}
+
 void wm_draw(void) {
+	Win *t = wm_top();
+	if (t && t->book) { draw_book(t); return; }
 	C2D_DrawRectSolid(0, DESK_Y, 0.5f, 400, 240 - DESK_Y, C_DESK);
 	for (int y = DESK_Y + 8; y < 240; y += 16)   // a quiet dot grid
 		for (int x = 8; x < 400; x += 16) C2D_DrawRectSolid(x, y, 0.5f, 1, 1, C_DESK2);
 	font_text(&font_big, 400 - 6 * 5 - 6, 240 - 14, "BENTO", C_DESK2);
-	for (int i = 0; i < nwins; i++) draw_win(wins[i], i == nwins - 1);
+	for (int i = 0; i < nwins; i++) if (!wins[i]->book) draw_win(wins[i], i == nwins - 1);   // a page shows only on top
 }
 
 // ---- DESK: the top screen at 4/5 scale under the taskbar; drag a window to move it, its corner to resize

@@ -85,7 +85,7 @@ static void lw_key(Win *win, int k) {
 static int rows_of(const char *s, int cols) { int n = strlen(s); return n ? (n + cols - 1) / cols : 1; }
 
 static void canvas_draw(Win *win, LW *w) {
-	int vw = win->w - 2, vh = win->h - 13 - (w->status[0] ? 10 : 0);   // what of the canvas fits the window
+	int vw = win->w - 2, vh = w->status[0] ? 1 + (wrows(win) - 1) * 10 : win->h - 14;   // what fits above the status line
 	if (vw > w->cw) vw = w->cw;
 	if (vh > w->ch) vh = w->ch;
 	if (vw <= 0 || vh <= 0) return;
@@ -306,9 +306,14 @@ static int pow2(int v, int lo) { int p = lo; while (p < v) p <<= 1; return p; }
 
 static int w_canvas(lua_State *L) {
 	CHECK_W(L);
+	if (!lua_toboolean(L, 2)) {   // w:canvas(false): back to lines
+		if (w->canvas) C3D_TexDelete(&w->tex);
+		w->canvas = false;
+		return 0;
+	}
 	int cw = luaL_checkinteger(L, 2), ch = luaL_checkinteger(L, 3);
 	if (cw < 8) cw = 8; else if (cw > 512) cw = 512;
-	if (ch < 8) ch = 8; else if (ch > 256) ch = 256;
+	if (ch < 8) ch = 8; else if (ch > 512) ch = 512;
 	if (w->canvas) C3D_TexDelete(&w->tex);
 	if (!C3D_TexInit(&w->tex, pow2(cw, 64), pow2(ch, 64), GPU_RGB565)) { w->canvas = false; return luaL_error(L, "no memory for a canvas"); }
 	C3D_TexSetFilter(&w->tex, GPU_NEAREST, GPU_NEAREST);
@@ -355,6 +360,18 @@ static int w_fill(lua_State *L) {
 	return 0;
 }
 
+// w:book('left' | 'right' | false): the window becomes a 240x400 page filling the top screen, turned for a console held
+// on its side (the top screen on the left or the right), with the D-pad turned to match; false makes it a window again.
+static int w_book(lua_State *L) {
+	CHECK_W(L);
+	const char *m = lua_toboolean(L, 2) ? luaL_checkstring(L, 2) : "";
+	luaL_argcheck(L, !*m || !strcmp(m, "left") || !strcmp(m, "right"), 2, "'left', 'right' or false");
+	if (w->open) wm_book(w->win, !*m ? 0 : !strcmp(m, "left") ? 1 : 2);
+	lua_pushinteger(L, 240);
+	lua_pushinteger(L, 400);
+	return 2;
+}
+
 static int w_pointer(lua_State *L) {
 	CHECK_W(L);
 	w->ptr = !lua_isnoneornil(L, 2);
@@ -387,7 +404,7 @@ static int l_vncauth(lua_State *L) {
 static const luaL_Reg WIN_METHODS[] = { { "add", w_add }, { "set", w_set }, { "clear", w_clear }, { "count", w_count },
 	{ "isopen", w_isopen }, { "follow", w_follow }, { "cols", w_cols }, { "rows", w_rows }, { "select", w_select },
 	{ "top", w_top }, { "title", w_title }, { "status", w_status }, { "prompt", w_prompt }, { "wait", w_wait },
-	{ "close", w_close }, { "canvas", w_canvas }, { "blit", w_blit }, { "fill", w_fill }, { "pointer", w_pointer },
+	{ "close", w_close }, { "canvas", w_canvas }, { "blit", w_blit }, { "fill", w_fill }, { "pointer", w_pointer }, { "book", w_book },
 	{ NULL, NULL } };
 
 // ---------------------------------------------------------------- TCP and TLS
@@ -619,6 +636,7 @@ void bentolib_open(lua_State *L) {   // with the bento table on top of the stack
 	lua_pushcfunction(L, l_vncauth);
 	lua_setfield(L, -2, "vncauth");
 	music_open(L);
+	media_open(L);
 	luaL_getmetatable(L, "bento.win");   // so the prelude can add Lua methods (w:input)
 	lua_getfield(L, -1, "__index");
 	lua_setfield(L, -3, "_win");
