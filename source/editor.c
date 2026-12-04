@@ -1,5 +1,6 @@
 // Editor: a plain text editor in a window. Lines are malloc'd strings; tabs stay tabs and draw as 4-column stops.
-// Ctrl+S saves (to <file>.tmp, then over the file). Closing with unsaved changes takes a second X.
+// Ctrl+S saves (to <file>.tmp, then over the file). Closing with unsaved changes takes a second X. Long lines wrap
+// (prose is a paragraph a line); Ctrl+W turns that off, to scroll sideways instead.
 #include "bento.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -11,7 +12,7 @@ typedef struct {
 	char **ln;
 	int n, cap;
 	int cy, cx, top, left;   // cursor (line, byte), scroll (line, column)
-	bool dirty, warned, crlf;
+	bool dirty, warned, crlf, nowrap;
 	char path[256];
 	char msg[64];
 } Ed;
@@ -61,30 +62,56 @@ static bool save(Ed *e) {
 	return true;
 }
 
+static int vwidth(const char *s) { return vcol(s, strlen(s)); }
+static int byte_at(const char *s, int col) {   // the byte at screen column col (or the end)
+	int c = 0, i = 0;
+	for (; s[i]; i++) { int n = s[i] == '\t' ? 4 - c % 4 : 1; if (c + n > col) break; c += n; }
+	return i;
+}
+// ponytail: wraps at the column, not between words; a word boundary when it reads badly
+static int nrows(const char *s, int cols) { return vwidth(s) / cols + 1; }   // +1: room for the cursor at the end
+
 static void ed_draw(Win *w) {
 	Ed *e = w->st;
 	int rows = wrows(w) - 1, cols = wcols(w);
+	int cc = vcol(e->ln[e->cy], e->cx), skip = 0, crow = 0, ccol;
 	if (e->cy < e->top) e->top = e->cy;
-	if (e->cy >= e->top + rows) e->top = e->cy - rows + 1;
-	int cc = vcol(e->ln[e->cy], e->cx);
-	if (cc < e->left) e->left = cc;
-	if (cc >= e->left + cols) e->left = cc - cols + 1;
-	char out[200];
-	for (int r = 0; r < rows && e->top + r < e->n; r++) {
-		const char *s = e->ln[e->top + r];
-		int col = 0, o = 0;
-		for (; *s && col < e->left + cols && o < (int)sizeof out - 1; s++) {
-			int n = *s == '\t' ? 4 - col % 4 : 1;
-			for (int j = 0; j < n; j++, col++) if (col >= e->left && o < (int)sizeof out - 1) out[o++] = *s == '\t' ? ' ' : *s;
+	if (e->nowrap) {
+		if (e->cy >= e->top + rows) e->top = e->cy - rows + 1;
+		if (cc < e->left) e->left = cc;
+		if (cc >= e->left + cols) e->left = cc - cols + 1;
+	} else {
+		e->left = 0;
+		for (;;) {   // the cursor's row, counted from the top line; scroll down until it shows
+			crow = cc / cols;
+			for (int i = e->top; i < e->cy; i++) crow += nrows(e->ln[i], cols);
+			if (crow < rows || e->top == e->cy) break;
+			e->top++;
 		}
-		out[o] = 0;
-		wtext(w, 0, r, out, C_INK);
+		if (crow >= rows) skip = crow - rows + 1;   // one line longer than the window: start partway down it
 	}
+	char out[200];
+	int r = 0;
+	for (int i = e->top; r < rows && i < e->n; i++) {
+		const char *s = e->ln[i];
+		int total = e->nowrap ? 1 : nrows(s, cols);
+		for (int sub = i == e->top ? skip : 0; sub < total && r < rows; sub++) {
+			int from = e->nowrap ? e->left : sub * cols, col = 0, o = 0;
+			for (const char *p = s; *p && col < from + cols && o < (int)sizeof out - 1; p++) {
+				int n = *p == '\t' ? 4 - col % 4 : 1;
+				for (int j = 0; j < n; j++, col++) if (col >= from && col < from + cols && o < (int)sizeof out - 1) out[o++] = *p == '\t' ? ' ' : *p;
+			}
+			out[o] = 0;
+			wtext(w, 0, r++, out, C_INK);
+		}
+	}
+	if (e->nowrap) { crow = e->cy - e->top; ccol = cc - e->left; }
+	else { crow -= skip; ccol = cc % cols; }
 	if (w == wm_top() && osGetTime() / 500 % 2 == 0)   // the cursor: a bar before the character
-		C2D_DrawRectSolid(w->x + 3 + (cc - e->left) * 5, w->y + 12 + 2 + (e->cy - e->top) * 10 - 1, 0.5f, 1, 10, C_TITLE);
+		C2D_DrawRectSolid(w->x + 3 + ccol * 5, w->y + 12 + 2 + crow * 10 - 1, 0.5f, 1, 10, C_TITLE);
 	char foot[96];
 	if (e->msg[0]) snprintf(foot, sizeof foot, "%s", e->msg);
-	else snprintf(foot, sizeof foot, "%d:%d  Ctrl+S saves", e->cy + 1, cc + 1);
+	else snprintf(foot, sizeof foot, "%d:%d  Ctrl+S saves%s", e->cy + 1, cc + 1, e->nowrap ? "  Ctrl+W wraps" : "");
 	wtext(w, 0, wrows(w) - 1, foot, C_DIM);
 }
 
@@ -96,9 +123,21 @@ static void ed_key(Win *w, int k) {
 	e->msg[0] = 0;
 	e->warned = false;
 	if (k == ('s' & 0x1f)) { save(e); set_title(w, e); return; }
+	if (k == ('w' & 0x1f)) { e->nowrap = !e->nowrap; return; }
 	switch (k) {
-	case K_UP: if (e->cy > 0) e->cy--; edit = false; break;
-	case K_DOWN: if (e->cy < e->n - 1) e->cy++; edit = false; break;
+	case K_UP: case K_DOWN: {   // a screen row at a time when lines wrap, keeping the column
+		int cols = wcols(w), cc = vcol(s, e->cx), up = k == K_UP;
+		if (!e->nowrap && up && cc >= cols) e->cx = byte_at(s, cc - cols);
+		else if (!e->nowrap && !up && cc / cols < vwidth(s) / cols) e->cx = byte_at(s, cc + cols);
+		else if (up ? e->cy > 0 : e->cy < e->n - 1) {
+			e->cy += up ? -1 : 1;
+			const char *t = e->ln[e->cy];
+			int col = e->nowrap ? cc : (up ? vwidth(t) / cols * cols : 0) + cc % cols;
+			e->cx = byte_at(t, col);
+		}
+		edit = false;
+		break;
+	}
 	case K_LEFT:
 		if (e->cx > 0) e->cx--; else if (e->cy > 0) { e->cy--; e->cx = strlen(e->ln[e->cy]); }
 		edit = false;

@@ -117,9 +117,18 @@ typedef struct {
 	u32 len;
 	volatile bool done;
 	Thread t;
+	char *method, *body, **hdr;   // bento.http
+	size_t blen;
+	int nh;
+	long status;
 } Job;
 
-static void job_fn(void *a) { Job *j = a; j->buf = net_get(j->url, &j->len, j->err, sizeof j->err); j->done = true; }
+static void job_fn(void *a) {
+	Job *j = a;
+	if (j->method) j->buf = net_request(j->method, j->url, j->hdr, j->nh, j->body, j->blen, &j->status, &j->len, j->err, sizeof j->err);
+	else j->buf = net_get(j->url, &j->len, j->err, sizeof j->err);
+	j->done = true;
+}
 
 static int get_k(lua_State *L, int status, lua_KContext ctx) {
 	(void)status;
@@ -129,17 +138,20 @@ static int get_k(lua_State *L, int status, lua_KContext ctx) {
 	threadJoin(j->t, U64_MAX);
 	threadFree(j->t);
 	int n = 1;
-	if (j->buf) lua_pushlstring(L, j->buf, j->len);
+	if (j->buf && j->method) { lua_pushinteger(L, j->status); lua_pushlstring(L, j->buf, j->len); n = 2; }
+	else if (j->buf) lua_pushlstring(L, j->buf, j->len);
 	else { luaL_pushfail(L); lua_pushstring(L, j->err); n = 2; }
 	free(j->buf);
+	for (int i = 0; i < j->nh; i++) free(j->hdr[i]);
+	free(j->hdr);
+	free(j->method);
+	free(j->body);
 	free(j);
 	if (SH(L)->stop) return luaL_error(L, "interrupted");
 	return n;
 }
 
-static int l_get(lua_State *L) {
-	Job *j = calloc(1, sizeof *j);
-	snprintf(j->url, sizeof j->url, "%s", luaL_checkstring(L, 1));
+static int start_job(lua_State *L, Job *j) {
 	s32 prio = 0x30;
 	svcGetThreadPriority(&prio, CUR_THREAD_HANDLE);
 	j->t = threadCreate(job_fn, j, 64 * 1024, prio + 1, -2, false);   // below the desktop: it runs while we wait for vblank
@@ -147,7 +159,35 @@ static int l_get(lua_State *L) {
 	return get_k(L, LUA_OK, (lua_KContext)j);
 }
 
-static const luaL_Reg BENTO_LIB[] = { { "get", l_get }, { "dir", l_dir }, { "cwd", l_cwd }, { "chdir", l_chdir }, { "mkdir", l_mkdir },
+static int l_get(lua_State *L) {
+	Job *j = calloc(1, sizeof *j);
+	snprintf(j->url, sizeof j->url, "%s", luaL_checkstring(L, 1));
+	return start_job(L, j);
+}
+
+// bento.http(method, url[, {header = value}[, body]]): status, body (any status; nil, error when there's no answer)
+static int l_http(lua_State *L) {
+	const char *method = luaL_checkstring(L, 1), *url = luaL_checkstring(L, 2);
+	size_t blen = 0;
+	const char *body = luaL_optlstring(L, 4, NULL, &blen);
+	Job *j = calloc(1, sizeof *j);
+	snprintf(j->url, sizeof j->url, "%s", url);
+	j->method = strdup(method);
+	if (body) { j->body = malloc(blen + 1); memcpy(j->body, body, blen); j->blen = blen; }
+	if (lua_istable(L, 3)) {
+		lua_pushnil(L);
+		while (lua_next(L, 3)) {
+			j->hdr = realloc(j->hdr, sizeof(char *) * (j->nh + 1));
+			const char *k = luaL_checkstring(L, -2), *v = luaL_checkstring(L, -1);
+			j->hdr[j->nh] = malloc(strlen(k) + strlen(v) + 3);
+			sprintf(j->hdr[j->nh++], "%s: %s", k, v);
+			lua_pop(L, 1);
+		}
+	}
+	return start_job(L, j);
+}
+
+static const luaL_Reg BENTO_LIB[] = { { "get", l_get }, { "http", l_http }, { "dir", l_dir }, { "cwd", l_cwd }, { "chdir", l_chdir }, { "mkdir", l_mkdir },
 	{ "rmdir", l_rmdir }, { "isdir", l_isdir }, { "edit", l_edit }, { "view", l_view }, { "files", l_files },
 	{ "cols", l_cols }, { "launch", l_launch }, { "start", l_start }, { "clear", l_clear }, { "sleep", l_sleep }, { NULL, NULL } };
 

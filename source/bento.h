@@ -7,7 +7,7 @@
 #include <stdbool.h>
 #include "font.h"
 
-#define BENTO_VER "0.7.0"
+#define BENTO_VER "0.8.0"
 #define BENTO_DIR "sdmc:/3ds/bento"
 
 #define C_DESK      C2D_Color32(0x30, 0x3a, 0x40, 0xff)
@@ -106,8 +106,12 @@ void media_open(struct lua_State *L);       // bento.archive, bento.unpack, bent
 
 // net.c
 void net_init(void);
+void net_exit(void);                       // stops the downloads
+void net_open_lua(struct lua_State *L);    // bento.download, downloads, cancel
 char *net_get(const char *url, u32 *len, char *err, size_t errn);   // http:// or nfs://; malloc'd, NUL-terminated
 #include <stdio.h>
+char *net_request(const char *method, const char *url, char *const *hdr, int nh, const char *body, size_t blen,
+                  long *status, u32 *len, char *err, size_t errn);   // any request; the body whatever the status
 FILE *net_open(const char *url, char *err, size_t errn, char **mem);   // a path or URL to read; free *mem after fclose
 
 // main.c

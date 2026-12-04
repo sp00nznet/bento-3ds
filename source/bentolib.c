@@ -13,6 +13,7 @@
 #include <sys/select.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#include <mbedtls/base64.h>
 #include <mbedtls/ctr_drbg.h>
 #include <mbedtls/des.h>
 #include <mbedtls/entropy.h>
@@ -394,6 +395,17 @@ static int w_pointer(lua_State *L) {
 }
 
 // bento.vncauth(password, challenge): VNC's DES answer to a 16-byte challenge (the password's bits reversed as key)
+static int l_base64(lua_State *L) {   // bento.base64(s): s in base64 (GitHub wants a file's content so)
+	size_t n, out;
+	const char *s = luaL_checklstring(L, 1, &n);
+	size_t cap = 4 * ((n + 2) / 3) + 1;
+	unsigned char *b = malloc(cap);
+	mbedtls_base64_encode(b, cap, &out, (const unsigned char *)s, n);
+	lua_pushlstring(L, (char *)b, out);
+	free(b);
+	return 1;
+}
+
 static int l_vncauth(lua_State *L) {
 	size_t pl, cl;
 	const char *pw = luaL_checklstring(L, 1, &pl);
@@ -649,8 +661,11 @@ void bentolib_open(lua_State *L) {   // with the bento table on top of the stack
 	lua_setfield(L, -2, "tls");
 	lua_pushcfunction(L, l_vncauth);
 	lua_setfield(L, -2, "vncauth");
+	lua_pushcfunction(L, l_base64);
+	lua_setfield(L, -2, "base64");
 	music_open(L);
 	media_open(L);
+	net_open_lua(L);
 	luaL_getmetatable(L, "bento.win");   // so the prelude can add Lua methods (w:input)
 	lua_getfield(L, -1, "__index");
 	lua_setfield(L, -3, "_win");

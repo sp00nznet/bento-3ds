@@ -22,5 +22,6 @@ that a binary release carries their notices:
 | libjpeg-turbo (turbojpeg) | 3.1.3 | IJG + BSD-3-Clause + zlib | JPEG pages, decoded at 1/2..1/8 size when that's enough |
 | libpng | 1.6.53 | libpng (PNG Reference Library License v2) | PNG pages |
 | zlib, bzip2, xz (liblzma), lz4, zstd | 1.3.1, -, 5.8.2, 1.9.3, 1.5.5 | zlib, bzip2 (BSD-like), 0BSD, BSD-2-Clause, BSD-3-Clause | libarchive's decompressors |
+| libcurl | 8.4.0 | curl (MIT-like) | http(s) for bento.get, bento.http and downloads (over mbedtls) |
 
 Everything else is written for this repo.

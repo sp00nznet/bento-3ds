@@ -4,7 +4,7 @@ APP_AUTHOR      := sp00nznet
 TARGET          := bento
 SOURCES         := source third_party/lua
 INCLUDES        := third_party/lua third_party/minimp3 third_party/stb
-LIBS            := -lnfs -larchive -lturbojpeg -lpng16 -lbz2 -llzma -llz4 -lzstd -lz -lmbedtls -lmbedx509 -lmbedcrypto -lcitro2d -lcitro3d -lctru -lm
+LIBS            := -lnfs -lcurl -larchive -lturbojpeg -lpng16 -lbz2 -llzma -llz4 -lzstd -lz -lmbedtls -lmbedx509 -lmbedcrypto -lcitro2d -lcitro3d -lctru -lm
 LIBDIRS          = $(PORTLIBS) $(CTRULIB) $(TOPDIR)/third_party/out
 include $(dir $(lastword $(MAKEFILE_LIST)))common.mk
 CFLAGS          += -std=gnu11

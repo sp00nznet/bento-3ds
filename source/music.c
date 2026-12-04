@@ -23,7 +23,7 @@ static const char *STATE[] = { "stopped", "loading", "playing", "paused" };
 static LightLock lk;            // guards list and n (the thread copies a path out)
 static char **list;
 static int n;
-static volatile int at, want = -1, state, seek = -1;   // want: the song to load next, -2 stops; seek: seconds
+static volatile int at, want = -1, state, seek = -1, from;   // want: the song to load next, -2 stops; seek, from: seconds
 static volatile bool quit;
 static volatile u64 played, len;   // frames
 static char err[96];
@@ -115,7 +115,8 @@ static void player(void *arg) {
 				unload();
 				if (w + 1 < n) want = w + 1;   // a broken file: on to the next
 				else state = M_STOPPED;
-			}
+			} else if (from > 0) seek = from;   // play(list, i, from): start partway in
+			from = 0;
 		}
 		int s = seek;
 		if (s >= 0 && (state == M_PLAYING || state == M_PAUSED)) {
@@ -181,7 +182,7 @@ void music_exit(void) {
 	dsp_up = false;
 }
 
-// ---- Lua: bento.music.play(list[, i]) status() pause([on]) stop() skip(n) seek(seconds)
+// ---- Lua: bento.music.play(list[, i[, from seconds]]) status() pause([on]) stop() skip(n) seek(seconds)
 static int m_play(lua_State *L) {
 	luaL_checktype(L, 1, LUA_TTABLE);
 	int k = luaL_optinteger(L, 2, 1) - 1, cnt = luaL_len(L, 1);
@@ -206,6 +207,7 @@ static int m_play(lua_State *L) {
 	list = nl; n = cnt;
 	LightLock_Unlock(&lk);
 	seek = -1;
+	from = luaL_optinteger(L, 3, 0);   // before want: the player reads it once the song is loaded
 	want = k;
 	lua_pushboolean(L, 1);
 	return 1;

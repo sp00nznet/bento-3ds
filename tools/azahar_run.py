@@ -593,6 +593,160 @@ MUSIC_EXPECT = [
     r"\d quit$",
 ]
 
+DEADZONE = r"""wait 1000
+tap 265 54
+wait 300
+type deadzone sdmc:/dz
+key Enter
+wait 2000
+shot deadzone
+type u
+wait 3000
+button A
+wait 1500
+shot deadzone-show
+button A
+wait 32000
+button A
+wait 6000
+button B
+wait 800
+button A
+wait 1000
+button DOWN
+button A
+wait 500
+button DOWN
+wait 1200
+button A
+wait 9000
+shot deadzone-playing
+type x
+wait 1200
+button DOWN
+type d
+wait 300
+type d
+wait 500
+button B
+wait 1000
+type q
+wait 500
+button START
+tap 265 166
+"""
+DEADZONE_EXPECT = [
+    r"\+ TestShow  \(2 here\)",                       # the folder, already the feed's (its name is the feed URL's)
+    r"= Test & Show: 3 episodes",
+    r"\+ Test & Show  \(2 here\)",
+    r"\+      2026-12-03  Episode 3: Long one",       # newest first
+    r"\+      2026-11-20  Episode 2 & Friends",       # CDATA
+    r"\+   \*  2016-03-12  Episode 1: The Start",     # "0001 - Episode 1 - The Start (3 12 16).mp3", matched
+    r"\+   \*  bonus",                                # matches nothing, kept
+    r"= 2:08  getting \d\.\d of [12]\.\d MB",
+    r"= 2:08  failed: [^\n]*\(A tries again\)",       # the host dropped it halfway
+    r"download sdmc:/dz/TestShow/2026-12-03 Episode 3 Long one\.mp3: 2\d{6} bytes",
+    r"\+   \*  2026-12-03  Episode 3: Long one",       # back out and in: it's here now
+    r"= m4a: not MP3 or Ogg",
+    r"= 0:40  at 0:20  A plays",
+    r"music: sdmc:/dz/TestShow/0001 - Episode 1 - The Start \(3 12 16\)\.mp3",
+    r"= 0:40  at 0:2[4-9]  A plays",                  # from 0:17, kept as it plays
+    r"= 0:40  played  A plays",
+    r"= d again deletes it",
+    r"\+ Test & Show  \(2 here\)[^\n]*\n(.*\n)*?.*launch Exit",
+    r"launch Exit",
+    r"\d quit$",
+]
+
+OCTOQUILL = r"""wait 1000
+tap 265 54
+wait 300
+type octoquill sdmc:/oq
+key Enter
+wait 2000
+type s
+wait 5000
+shot octoquill
+button A
+wait 800
+button A
+wait 500
+button A
+wait 1000
+type Rain.
+key Enter
+key Ctrl
+type s
+wait 300
+button X
+wait 3500
+shot octoquill-changed
+type c
+wait 500
+key Enter
+wait 3000
+button DOWN
+button A
+wait 1000
+type More.
+key Enter
+key Ctrl
+type s
+wait 300
+button X
+wait 3500
+type c
+wait 500
+type Second pass
+key Enter
+wait 3000
+shot octoquill-conflict
+type o
+wait 3000
+button B
+wait 500
+button DOWN
+button A
+wait 1000
+type Mine.
+key Enter
+key Ctrl
+type s
+wait 300
+button X
+wait 3500
+type c
+wait 500
+key Enter
+wait 3000
+type t
+wait 3000
+type s
+wait 3000
+type q
+wait 500
+button START
+tap 265 166
+"""
+OCTOQUILL_EXPECT = [
+    r"\+ me/novel  \(not synced: s\)",
+    r"= me/novel: 0 sent, 3 fetched, 1 not text",          # README and two chapters; not cover.png, not .github/
+    r"\+ chapters/",
+    r"\+   01 start\.md",
+    r"\+ \* 01 start\.md",                                   # saved in the editor: changed
+    r"= committed: Update 01 start\.md",
+    r"\+ \* 02 next\.md",
+    r"= queued; it goes when it can \(chapters/02 next\.md changed on GitHub too",
+    r"\+ ! 02 next\.md",
+    r"= committed over it",
+    r"\+   02 next\.md",
+    r"= queued; it goes when it can \(README\.md changed on GitHub too",
+    r"= took theirs; yours is README\.md\.mine",
+    r"= me/novel: 0 sent, 0 fetched",
+    r"launch Exit",
+    r"\d quit$",
+]
+
 PKG_EXPECT = [
     r"\| from http://127\.0\.0\.1:8399/\.bento-pkgs$",
     r"\| life +1\.0 +Conway",
@@ -816,6 +970,49 @@ def music_setup(d):
         fw.write_bytes(b"\0" * 1024)
 
 
+def deadzone_setup(d):
+    """The deadzone package, sdmc:/dz with a feeds.txt and a show folder holding a copied episode and a stray file,
+    a saved place, and tools/fake_podcast.py serving the feed. Returns the server and its request log."""
+    import tempfile
+    net_setup_pkgs(d, ("deadzone",))
+    sd = d.parent.parent
+    dz = sd / "dz"
+    if dz.exists():
+        shutil.rmtree(dz)
+    (dz / "TestShow").mkdir(parents=True)
+    (dz / "feeds.txt").write_text("# my feeds\nhttp://127.0.0.1:8398/rss/TestShow?auth=secret\n")
+    def tone(out, secs):
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", f"sine=frequency=440:duration={secs}",
+                        "-ac", "1", "-ar", "44100", "-b:a", "128k", str(out)], check=True)
+    ep1 = "sdmc:/dz/TestShow/0001 - Episode 1 - The Start (3 12 16).mp3"
+    tone(dz / "TestShow" / ep1.rsplit("/", 1)[1], 40)
+    tone(dz / "TestShow" / "bonus.mp3", 3)
+    host = Path(tempfile.mkdtemp(prefix="bento-pod-"))
+    tone(host / "ep3.mp3", 128)
+    (d / "data" / "deadzone").mkdir(parents=True, exist_ok=True)
+    (d / "data" / "deadzone" / "places").write_text(f"{ep1}\t20\t0\n")
+    fw = sd / "3ds" / "dspfirm.cdc"
+    if not fw.exists():
+        fw.write_bytes(b"\0" * 1024)
+    log = host / "requests.log"
+    return subprocess.Popen([sys.executable, str(HERE / "tools" / "fake_podcast.py"), str(host), str(log)]), log, host
+
+
+def octoquill_setup(d):
+    """The octoquill package, sdmc:/oq with a token, repos.txt and an api file pointing at tools/fake_github.py."""
+    import tempfile
+    net_setup_pkgs(d, ("octoquill",))
+    oq = d.parent.parent / "oq"
+    if oq.exists():
+        shutil.rmtree(oq)
+    oq.mkdir()
+    (oq / "token").write_text("testtoken\n")
+    (oq / "api").write_text("http://127.0.0.1:8397\n")
+    (oq / "repos.txt").write_text("me/novel\n")
+    log = Path(tempfile.mkdtemp(prefix="bento-gh-")) / "requests.log"
+    return subprocess.Popen([sys.executable, str(HERE / "tools" / "fake_github.py"), str(log)]), log
+
+
 def net_setup_pkgs(d, names):
     for name in names:
         dst = d / "apps" / name
@@ -877,7 +1074,7 @@ def from_bmp(bmp, png):
 def main():
     sys.stdout.reconfigure(errors="replace")   # the console's codepage can't show every character a book has
     ap = argparse.ArgumentParser()
-    ap.add_argument("mode", choices=["tour", "shell", "pkg", "net", "gemini", "vnc", "music", "comics", "books", "title", "script"])
+    ap.add_argument("mode", choices=["tour", "shell", "pkg", "net", "gemini", "vnc", "music", "comics", "books", "deadzone", "octoquill", "title", "script"])
     ap.add_argument("--script", help="script mode: an autopilot file to run (no checks)")
     ap.add_argument("--secs", type=int, default=120)
     ap.add_argument("--pkgs", default="", help="script mode: packages from pkgs/ to install first, comma-separated")
@@ -888,7 +1085,7 @@ def main():
     if a.mode == "title":
         auto.unlink(missing_ok=True)
     else:
-        auto.write_text(Path(a.script).read_text() if a.mode == "script" else {"tour": TOUR, "shell": SHELL, "pkg": PKG, "net": NET, "gemini": GEMINI, "vnc": VNC, "music": MUSIC, "comics": COMICS, "books": BOOKS}[a.mode])
+        auto.write_text(Path(a.script).read_text() if a.mode == "script" else {"tour": TOUR, "shell": SHELL, "pkg": PKG, "net": NET, "gemini": GEMINI, "vnc": VNC, "music": MUSIC, "comics": COMICS, "books": BOOKS, "deadzone": DEADZONE, "octoquill": OCTOQUILL}[a.mode])
     server = None
     irc_log = None
     if a.mode == "pkg":
@@ -901,6 +1098,10 @@ def main():
         comics_setup(d)
     if a.mode == "books":
         books_setup(d)
+    if a.mode == "deadzone":
+        server, irc_log, host = deadzone_setup(d)
+    if a.mode == "octoquill":
+        server, irc_log = octoquill_setup(d)
     if a.pkgs:
         net_setup_pkgs(d, a.pkgs.split(","))
     if a.mode == "vnc":
@@ -948,7 +1149,7 @@ def main():
         (d / junk).unlink(missing_ok=True)
     if (d / "t").is_dir():
         (d / "t").rmdir()
-    missing = [e for e in {"tour": EXPECT, "shell": SHELL_EXPECT, "pkg": PKG_EXPECT, "net": NET_EXPECT, "gemini": GEMINI_EXPECT, "vnc": VNC_EXPECT, "music": MUSIC_EXPECT, "comics": COMICS_EXPECT, "books": BOOKS_EXPECT}[a.mode] if not re.search(e, text, re.M | re.S)]
+    missing = [e for e in {"tour": EXPECT, "shell": SHELL_EXPECT, "pkg": PKG_EXPECT, "net": NET_EXPECT, "gemini": GEMINI_EXPECT, "vnc": VNC_EXPECT, "music": MUSIC_EXPECT, "comics": COMICS_EXPECT, "books": BOOKS_EXPECT, "deadzone": DEADZONE_EXPECT, "octoquill": OCTOQUILL_EXPECT}[a.mode] if not re.search(e, text, re.M | re.S)]
     if a.mode == "gemini":   # what BENTO remembered must be the servers' real certificates
         real = dict(l.split() for l in Path(str(irc_log) + ".fingerprints").read_text().splitlines())
         kh = (d / "data" / "gemini" / "known_hosts").read_text() if (d / "data" / "gemini" / "known_hosts").exists() else ""
@@ -962,6 +1163,37 @@ def main():
         got = irc_log.read_text(encoding="utf-8", errors="replace") if irc_log.exists() else ""
         missing += [f"irc server never got {e}" for e in NET_SERVER_EXPECT if not re.search(e, got, re.M)]
         (d / "fake.3dsx").unlink(missing_ok=True)
+    if a.mode == "deadzone":   # resumed, whole, and what was kept
+        got = irc_log.read_text() if irc_log.exists() else ""
+        if not re.search(r"GET /files/ep3\.mp3 range=bytes=\d+-", got):
+            missing.append("the download never resumed with a Range request")
+        show = d.parent.parent / "dz" / "TestShow"
+        ep3 = show / "2026-12-03 Episode 3 Long one.mp3"
+        if not ep3.exists() or ep3.read_bytes() != (host / "ep3.mp3").read_bytes():
+            missing.append("ep3 is not the host's file, byte for byte")
+        if (show / "bonus.mp3").exists():
+            missing.append("d d left bonus.mp3")
+        places = (d / "data" / "deadzone" / "places").read_text() if (d / "data" / "deadzone" / "places").exists() else ""
+        if not re.search(r"The Start \(3 12 16\)\.mp3	\d+	1$", places, re.M):
+            missing.append("episode 1 is not kept as played: " + places)
+    if a.mode == "octoquill":   # what GitHub ended up with, and what the card kept
+        repo, local = Path(str(irc_log) + ".repo"), d.parent.parent / "oq" / "me" / "novel"
+        def text(p):
+            return p.read_bytes().decode() if p.exists() else "(missing)"
+        want = {"chapters/01 start.md": "Rain.\nIt was a dark night.\n",
+                "chapters/02 next.md": "More.\nThen morning came.\n",   # yours over the laptop's
+                "README.md": "# Novel\n\nA test repo.\nEdited on a laptop.\n"}   # theirs
+        for p, body in want.items():
+            if text(repo / p) != body:
+                missing.append(f"GitHub's {p} is {text(repo / p)!r}")
+            if text(local / p) != body:
+                missing.append(f"the card's {p} is {text(local / p)!r}")
+        if text(local / "README.md.mine") != "Mine.\n# Novel\n\nA test repo.\n":
+            missing.append("README.md.mine is " + repr(text(local / "README.md.mine")))
+        if (local / "cover.png").exists() or (local / ".github").exists():
+            missing.append("synced a picture or a dot folder")
+        if "commit chapters/02 next.md: Second pass" not in (irc_log.read_text() if irc_log.exists() else ""):
+            missing.append("the typed commit message never reached GitHub")
     if a.mode == "pkg":
         sd = d.parent.parent
         for bad in (sd / "evil.txt", sd / "3ds" / "evil.txt", d / "apps" / "evil.new", d / "apps" / "evil"):

@@ -20,7 +20,12 @@ not a new kernel (path C) or a Linux distro (path A; linux-3ds still lacks a dep
    pause button); 0.6.1 streams songs of any length (podcasts). *0.7.0*: **comics** (cbz/cbr/zip/rar/7z through
    libarchive, JPEG via turbojpeg's scaled decode, PNG) and **books** (EPUB spine + XHTML to paragraphs, .txt, the
    6x10 font), both with **book mode** (w:book: the window is a 240x400 page drawn turned through citro2d's view
-   transform, the D-pad turned too).
+   transform, the D-pad turned too). *0.8.0*: the 3DS versions of our Android apps: **deadzone** (podcasts kept on
+   the card: feeds parsed with plain finds, a download queue in C with resume, copied files matched to episodes by
+   title, places kept) and **octoquill** (a GitHub repo mirrored on the card, edited in the Editor, committed through
+   an outbox and the Contents API, conflicts resolved either way). http(s) moved from the system's HTTP service to
+   libcurl (mbedtls): redirects, gzip and the TLS sites want now; bento.http for APIs, bento.download for big files.
+   The Editor wraps long lines (Ctrl+W: sideways), for prose.
 
 Later, when it should sit on the HOME Menu: a CIA build (makerom, as bone did) with a banner.
 
@@ -34,6 +39,13 @@ Known gaps in 0.7.0: an archive is opened again for each page (zip seeks straigh
 decompresses everything before the page); a PNG is decoded at full size first (a huge one can run out of memory);
 EPUB images, tables and links aren't shown (text only), and a chapter is one file of the spine; the bottom screen
 stays as it is in book mode (sideways to you); places are kept per path, so a moved file starts over.
+Known gaps in 0.8.0: a 2 MB feed takes ~9 s to read (Lua gets 8 ms a frame; the desktop goes on meanwhile);
+deadzone has no search, show notes, speed or sleep timer, and an episode's place is kept only while its window is
+open; downloads go one at a time and stop when BENTO closes (the .part stays, A goes on); a copied file matches only
+if its name starts with the episode's title (after a leading number), and only MP3/Ogg play. Octoquill: a token in a
+file (no device-flow sign-in: it needs an OAuth app's client ID), one file per commit, no rename or delete, the
+whole repo's text files are fetched, a commit sends the file as saved when it goes (not as it was when queued),. The Editor
+wraps at the column, not between words. https certificates aren't checked (no CA list on the card).
 From 0.5.0: TLS is 1.2 only (mbedtls 2.28) and checks no certificate authority (apps pin fingerprints);
 VNC is raw pixels only, so a busy remote screen is slow over Wi-Fi; a background task with no window can't be
 stopped except by closing BENTO; an app started from a shell holds that shell (use start or the Apps tile).

@@ -393,8 +393,8 @@ int main(void) {
 	C2D_Fini();
 	C3D_Fini();
 	music_exit();
+	net_exit();
 	socExit();
-	httpcExit();
 	sslcExit();
 	ptmuExit();
 	cfguExit();
