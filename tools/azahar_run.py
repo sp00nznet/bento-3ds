@@ -636,7 +636,8 @@ button START
 tap 265 166
 """
 DEADZONE_EXPECT = [
-    r"\+ TestShow  \(2 here\)",                       # the folder, already the feed's (its name is the feed URL's)
+    r"\+ My Test Copy  \(2 here\)",
+    r"\+ TestShow  \(not fetched yet\)",
     r"= Test & Show: 3 episodes",
     r"\+ Test & Show  \(2 here\)",
     r"\+      2026-12-03  Episode 3: Long one",       # newest first
@@ -645,11 +646,11 @@ DEADZONE_EXPECT = [
     r"\+   \*  bonus",                                # matches nothing, kept
     r"= 2:08  getting \d\.\d of [12]\.\d MB",
     r"= 2:08  failed: [^\n]*\(A tries again\)",       # the host dropped it halfway
-    r"download sdmc:/dz/TestShow/2026-12-03 Episode 3 Long one\.mp3: 2\d{6} bytes",
+    r"download sdmc:/dz/My Test Copy/2026-12-03 Episode 3 Long one\.mp3: 2\d{6} bytes",
     r"\+   \*  2026-12-03  Episode 3: Long one",       # back out and in: it's here now
     r"= m4a: not MP3 or Ogg",
     r"= 0:40  at 0:20  A plays",
-    r"music: sdmc:/dz/TestShow/0001 - Episode 1 - The Start \(3 12 16\)\.mp3",
+    r"music: sdmc:/dz/My Test Copy/0001 - Episode 1 - The Start \(3 12 16\)\.mp3",
     r"= 0:40  at 0:2[4-9]  A plays",                  # from 0:17, kept as it plays
     r"= 0:40  played  A plays",
     r"= d again deletes it",
@@ -979,14 +980,15 @@ def deadzone_setup(d):
     dz = sd / "dz"
     if dz.exists():
         shutil.rmtree(dz)
-    (dz / "TestShow").mkdir(parents=True)
+    show = dz / "My Test Copy"   # no feed's name: it's the feed's because its audio is the feed's episodes
+    show.mkdir(parents=True)
     (dz / "feeds.txt").write_text("# my feeds\nhttp://127.0.0.1:8398/rss/TestShow?auth=secret\n")
     def tone(out, secs):
         subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", f"sine=frequency=440:duration={secs}",
                         "-ac", "1", "-ar", "44100", "-b:a", "128k", str(out)], check=True)
-    ep1 = "sdmc:/dz/TestShow/0001 - Episode 1 - The Start (3 12 16).mp3"
-    tone(dz / "TestShow" / ep1.rsplit("/", 1)[1], 40)
-    tone(dz / "TestShow" / "bonus.mp3", 3)
+    ep1 = "sdmc:/dz/My Test Copy/0001 - Episode 1 - The Start (3 12 16).mp3"
+    tone(show / ep1.rsplit("/", 1)[1], 40)
+    tone(show / "bonus.mp3", 3)
     host = Path(tempfile.mkdtemp(prefix="bento-pod-"))
     tone(host / "ep3.mp3", 128)
     (d / "data" / "deadzone").mkdir(parents=True, exist_ok=True)
@@ -1167,7 +1169,7 @@ def main():
         got = irc_log.read_text() if irc_log.exists() else ""
         if not re.search(r"GET /files/ep3\.mp3 range=bytes=\d+-", got):
             missing.append("the download never resumed with a Range request")
-        show = d.parent.parent / "dz" / "TestShow"
+        show = d.parent.parent / "dz" / "My Test Copy"
         ep3 = show / "2026-12-03 Episode 3 Long one.mp3"
         if not ep3.exists() or ep3.read_bytes() != (host / "ep3.mp3").read_bytes():
             missing.append("ep3 is not the host's file, byte for byte")

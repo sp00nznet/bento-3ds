@@ -141,14 +141,47 @@ local function scan()
       if not s.url and not by_url[u] and compact(s.folder:match('[^/]+$')) == compact(slug) then s.url, by_url[u] = u, s end
     end
     if not by_url[u] then
-      by_url[u] = { url = u, title = slug .. '  (not fetched yet)' }
+      by_url[u] = { url = u, title = (slug:match('%.') and u:match('//([^/?]+)') or slug) .. '  (not fetched yet)' }
       shows[#shows + 1] = by_url[u]
     end
   end
   table.sort(shows, function(a, b) return natural(a.title) < natural(b.title) end)
 end
 
-local function fetch(s)   -- the feed, into the show's folder (made now, or an old folder with the feed's name)
+-- Which episode is this file? Local audio is named by whatever saved it: "0007 - Ep 7 The Quarry (2016).mp3" has to
+-- find "Ep 7: The Quarry". The name, less a leading number, flattened, is the title, or starts with it.
+local function matcher(eps)   -- -> function(file name) -> the episode, or nil
+  local exact, key = {}, {}   -- false: two episodes share it, so it's no evidence
+  for _, e in ipairs(eps) do
+    local c = compact(e.title)
+    exact[c] = exact[c] == nil and e or false
+    if #c >= 6 then local k = c:sub(1, 20) key[k] = key[k] == nil and e or false end
+  end
+  return function(n)
+    local c = compact((n:gsub('%.%w+$', ''):gsub('^%d+%s*%-%s*', '')))
+    if exact[c] ~= nil then return exact[c] or nil end
+    for k = math.min(20, #c), 6, -1 do   -- the longest title the name starts with (a key is a title's first 20)
+      local e = key[c:sub(1, k)]
+      if e ~= nil then
+        local t = e and compact(e.title) or ''
+        -- "Episode 12" is not "Episode 1": a title ending in a digit can't be followed by another
+        if e and c:sub(1, #t) == t and not (t:match('%d$') and c:sub(#t + 1, #t + 1):match('%d')) then return e end
+        return nil
+      end
+    end
+  end
+end
+
+local function audio_in(folder)
+  local files = {}
+  for _, n in ipairs(bento.dir(folder) or {}) do
+    local e = n:match('%.(%w+)$')
+    if e and PLAYABLE[e:lower()] then files[#files + 1] = n end
+  end
+  return files
+end
+
+local function fetch(s)   -- the feed, into the show's folder (made now, or an old folder that holds its episodes)
   w:status('fetching ' .. s.title .. '...')
   local xml, err = bento.get(s.url)
   if not xml then w:status(s.title .. ': ' .. tostring(err)) return false end
@@ -156,9 +189,16 @@ local function fetch(s)   -- the feed, into the show's folder (made now, or an o
   local title, items = parse(xml)
   xml = nil
   if #items == 0 then w:status(s.title .. ': no episodes in it (is it a podcast feed?)') return false end
-  if not s.folder then   -- an old folder with the feed's title, or a new one
+  if not s.folder then   -- a folder of no feed's with the feed's title, or whose audio is mostly its episodes
+    local find, best = matcher(items), 0
     for _, n in ipairs(bento.dir(ROOT) or {}) do
-      if n:sub(-1) == '/' and compact(n) == compact(title) then s.folder = ROOT .. '/' .. n:sub(1, -2) end
+      local f = ROOT .. '/' .. n:sub(1, -2)
+      if n:sub(-1) == '/' and n:sub(1, 1) ~= '.' and not read(f .. '/.feed.tsv') then
+        if compact(n) == compact(title) then s.folder, best = f, math.huge end
+        local files, hits = audio_in(f), 0
+        for _, x in ipairs(files) do if find(x) then hits = hits + 1 end end
+        if hits > best and hits * 2 >= #files then s.folder, best = f, hits end
+      end
     end
     s.folder = s.folder or ROOT .. '/' .. (filename(title) ~= '' and filename(title) or 'show')
     if not bento.isdir(s.folder) then bento.mkdir(s.folder) end
@@ -177,12 +217,7 @@ end
 
 -- ---- a show's episodes: the feed's, then any audio in the folder that isn't one of them
 local function episodes(s)
-  local eps, files = {}, {}
-  for _, n in ipairs(bento.dir(s.folder) or {}) do
-    local e = n:match('%.(%w+)$')
-    if e and PLAYABLE[e:lower()] then files[#files + 1] = n end
-  end
-  local key, short = {}, {}   -- a copied file "0007 - Ep 7 The Quarry (2016).mp3" finds "Ep 7: The Quarry"
+  local eps = {}
   local tsv = read(s.folder .. '/.feed.tsv') or ''
   for l in tsv:gmatch('[^\n]+') do
     local d, len, ext, bytes, url, title = l:match('^([^\t#]*)\t(%d*)\t(%w*)\t(%d*)\t([^\t]*)\t(.*)$')
@@ -190,29 +225,16 @@ local function episodes(s)
       local e = { date = d, len = tonumber(len) or 0, ext = ext, bytes = tonumber(bytes) or 0, url = url, title = title }
       e.file = s.folder .. '/' .. filename(d .. ' ' .. title) .. '.' .. ext
       eps[#eps + 1] = e
-      local c = compact(title)
-      local k = c:sub(1, 20)
-      if #c >= 6 then key[k] = key[k] == nil and e or false end   -- false: two episodes share it, so it's no evidence
     end
   end
-  local here = {}
+  local here, find, loose = {}, matcher(eps), {}
   for _, e in ipairs(eps) do here[e.file:match('[^/]+$')] = e end
-  local loose = {}
-  for _, n in ipairs(files) do
+  for _, n in ipairs(audio_in(s.folder)) do
     local e = here[n]
     if not e then
-      local c = compact((n:gsub('%.%w+$', ''):gsub('^%d+%s*%-%s*', '')))
-      for k = math.min(20, #c), 6, -1 do   -- the longest title the name starts with (a key is a title's first 20)
-        local m = key[c:sub(1, k)]
-        if m ~= nil then
-          local t = m and compact(m.title) or ''
-          -- "Episode 12" is not "Episode 1": a title ending in a digit can't be followed by another
-          if m and not m.local_file and c:sub(1, #t) == t and not (t:match('%d$') and c:sub(#t + 1, #t + 1):match('%d')) then
-            m.file, m.local_file, e = s.folder .. '/' .. n, true, m
-          end
-          break
-        end
-      end
+      e = find(n)
+      if e and e.local_file then e = nil end   -- one file an episode
+      if e then e.file, e.local_file = s.folder .. '/' .. n, true end
     end
     if e then e.here = true
     else loose[#loose + 1] = { title = n:gsub('%.%w+$', ''), file = s.folder .. '/' .. n, here = true, date = '', len = 0, bytes = 0 } end
