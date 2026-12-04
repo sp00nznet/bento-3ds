@@ -213,6 +213,84 @@ shot pkg-end
 button START
 tap 160 166
 """
+# Step 4: apps with windows over TCP (gopher, irc against tools/fake_servers.py) and launching a .3dsx, which must
+# be refused cleanly here (Azahar has no Luma loader) from the shell and, after the confirm, from Files.
+NET = r"""wait 1000
+tap 265 54
+wait 300
+type gopher 127.0.0.1:7070
+key Enter
+wait 1500
+shot gopher-menu
+button A
+wait 1200
+shot gopher-text
+button B
+wait 300
+button DOWN
+button DOWN
+button A
+wait 300
+type bento
+key Enter
+wait 1200
+shot gopher-search
+button X
+idle
+type irc 127.0.0.1 6667 tester #bento
+key Enter
+wait 2000
+type hello
+key Enter
+wait 1200
+type /me waves
+key Enter
+wait 500
+shot irc
+type /quit bye
+key Enter
+idle
+button X
+wait 200
+type launch sdmc:/3ds/bento/fake.3dsx
+key Enter
+idle
+type files sdmc:/3ds/bento
+key Enter
+idle
+type fake
+button A
+wait 200
+shot launch-armed
+button A
+wait 300
+shot launch-refused
+button START
+tap 160 166
+"""
+NET_EXPECT = [
+    r"\+ TXT About this hole",
+    r"\+ DIR A submenu",
+    r"shot gopher-menu \(3 windows, top: Gopher - 127\.0\.0\.1/ ",
+    r"\+ This is a gopher text file\.",
+    r"shot gopher-text \(3 windows, top: Gopher - 127\.0\.0\.1/about\.txt ",
+    r"\+ you searched for: bento",
+    r"shot gopher-search \(3 windows, top: Gopher - 127\.0\.0\.1/search ",
+    r"\+ \d\d:\d\d connected as tester",
+    r"\+ \d\d:\d\d <alice> hi from alice",
+    r"\+ \d\d:\d\d <tester> hello",
+    r"\+ \d\d:\d\d <alice> you said: hello",
+    r"\+ \d\d:\d\d \* tester waves",
+    r"shot irc \(3 windows, top: IRC - 127\.0\.0\.1 ",
+    r"\| launching needs Luma3DS's homebrew loader",
+    r"launch refused: launching needs.*launch refused: launching needs",
+    r"shot launch-refused \(3 windows, top: Files - bento ",
+    r"launch Exit",
+    r"\d quit$",
+]
+NET_SERVER_EXPECT = [r"^NICK tester$", r"^PONG :fake-ping$", r"^JOIN #bento$", r"^PRIVMSG #bento :hello$",
+                     r"^PRIVMSG #bento :\x01ACTION waves\x01$", r"^QUIT :bye$"]
+
 PKG_EXPECT = [
     r"\| from http://127\.0\.0\.1:8399/\.bento-pkgs$",
     r"\| life +1\.0 +Conway",
@@ -275,6 +353,20 @@ def instance():
     return d
 
 
+def net_setup(d):
+    """gopher and irc installed straight from pkgs/, a fake .3dsx to launch, and the fake servers running."""
+    import tempfile
+    for name in ("gopher", "irc"):
+        dst = d / "apps" / name
+        shutil.copytree(HERE / "pkgs" / name, dst, ignore=shutil.ignore_patterns("PKG"))
+        (dst / "VERSION").write_text("test\n")
+    (d / "fake.3dsx").write_bytes(b"3DSX not really")
+    log = Path(tempfile.mkdtemp(prefix="bento-net-")) / "irc.log"
+    proc = subprocess.Popen([sys.executable, str(HERE / "tools" / "fake_servers.py"), str(log)])
+    time.sleep(1)
+    return proc, log
+
+
 def pkg_setup(d):
     """A share in a temp folder with the real packages plus a hostile one, served on 127.0.0.1:8399; PULLDOWN's
     config in the emulator points at it. An old todo (0.9) with data is installed, life and evil are not."""
@@ -328,7 +420,7 @@ def from_bmp(bmp, png):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("mode", choices=["tour", "shell", "pkg", "title", "script"])
+    ap.add_argument("mode", choices=["tour", "shell", "pkg", "net", "title", "script"])
     ap.add_argument("--script", help="script mode: an autopilot file to run (no checks)")
     ap.add_argument("--secs", type=int, default=120)
     ap.add_argument("--build", default=str(HERE / "bento.3dsx"))
@@ -338,10 +430,13 @@ def main():
     if a.mode == "title":
         auto.unlink(missing_ok=True)
     else:
-        auto.write_text(Path(a.script).read_text() if a.mode == "script" else {"tour": TOUR, "shell": SHELL, "pkg": PKG}[a.mode])
+        auto.write_text(Path(a.script).read_text() if a.mode == "script" else {"tour": TOUR, "shell": SHELL, "pkg": PKG, "net": NET}[a.mode])
     server = None
+    irc_log = None
     if a.mode == "pkg":
         server = pkg_setup(d)
+    if a.mode == "net":
+        server, irc_log = net_setup(d)
     log = d / "log.txt"
     log.unlink(missing_ok=True)
     shots = HERE / "docs" / "screenshots"
@@ -380,7 +475,11 @@ def main():
         (d / junk).unlink(missing_ok=True)
     if (d / "t").is_dir():
         (d / "t").rmdir()
-    missing = [e for e in {"tour": EXPECT, "shell": SHELL_EXPECT, "pkg": PKG_EXPECT}[a.mode] if not re.search(e, text, re.M | re.S)]
+    missing = [e for e in {"tour": EXPECT, "shell": SHELL_EXPECT, "pkg": PKG_EXPECT, "net": NET_EXPECT}[a.mode] if not re.search(e, text, re.M | re.S)]
+    if irc_log:
+        got = irc_log.read_text(errors="replace") if irc_log.exists() else ""
+        missing += [f"irc server never got {e}" for e in NET_SERVER_EXPECT if not re.search(e, got, re.M)]
+        (d / "fake.3dsx").unlink(missing_ok=True)
     if a.mode == "pkg":
         sd = d.parent.parent
         for bad in (sd / "evil.txt", sd / "3ds" / "evil.txt", d / "apps" / "evil.new", d / "apps" / "evil"):

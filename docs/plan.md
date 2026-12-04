@@ -9,15 +9,18 @@ not a new kernel (path C) or a Linux distro (path A; linux-3ds still lacks a dep
 3. **Packages**: *Done in 0.3.0*: `pkg` over PULLDOWN's share (NFS or HTTP) at `<share>/.bento-pkgs`, Lua apps
    that run by name, data kept apart from code, installs that can't half-finish or escape their folder;
    `tools/pkg_publish.py` on the PC. Packages are folders of files, not zips (no unzip needed on the 3DS).
-4. **Net and Apps**: a Gemini/Gopher browser, IRC, SSH (GIBSON POCKET's libssh2 + libvterm), a VNC client;
-   Nedflix for media; launch our ports (`.3dsx`) from Files via Luma's homebrew loader.
+4. **Net and Apps**: *Done in 0.4.0, mostly*: a Lua window API and TCP API, so apps are packages; Gopher and IRC
+   packages; launching `.3dsx` (our ports, GIBSON POCKET for SSH, the Nedflix player) through Luma's hb:ldr.
+   Left: **Gemini** (needs TLS: mbedtls, as GIBSON POCKET has), **VNC** (needs a pixel API in windows and RFB),
+   and trying launch on hardware (Azahar has no Luma, so only the refusal is tested).
 
 Later, when it should sit on the HOME Menu: a CIA build (makerom, as bone did) with a banner.
 
-Next up, likely needed by step 4: a Lua window API, so a package can open its own window instead of printing in a
-shell.
+Ideas after step 4: a MENU tile listing installed packages (today they start from a shell, which waits while they
+run); TLS for Gemini and IRC on 6697; a pixel API for images and VNC; a CIA build.
 
-Known gaps in 0.3.0: package versions are compared as "different", not "newer" (republishing an older version
+Known gaps in 0.4.0: an app started from a shell holds that shell until it ends (open another shell meanwhile);
+Ctrl+C reaches an app through its shell, not its window. From 0.3.0: package versions are compared as "different", not "newer" (republishing an older version
 downgrades); no dependencies between packages; each NFS file is its own mount (about 0.8 s a file).
 Earlier ones: redraws every frame (fine for now; draw only on change if battery life suffers); Files has no
 delete/rename/copy of its own (the shell does them); the shell has no Tab completion and command arguments can't hold

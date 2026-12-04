@@ -11,6 +11,13 @@ the GPU and sleep keep working.
   - **MENU**: the launcher (Files, 3DS apps, Shell, Notes, Packages, About, Close all, Exit)
   - **DESK**: the desktop in miniature: tap a window to focus it, drag it to move it, drag its corner to resize, double-tap its title to maximize
   - **KEYS**: a touch keyboard with Shift and Ctrl; keys go to the focused window. It comes up by itself when a typing app opens
+- **Net apps (0.4), as packages:** `pkg install gopher` (a Gopher browser: `gopher [host[:port][/type/selector]]`,
+  default gopher.floodgap.com) and `pkg install irc` (`irc [server [port [nick [#channel]]]]`, plain-text port 6667,
+  remembered for next time). Each opens its own window.
+- **Launching (0.4):** A on a `.3dsx` in Files (twice: BENTO closes) or `launch path.3dsx` in the shell starts it
+  through Luma3DS's homebrew loader, the way the Homebrew Launcher does. That's how our ports, GIBSON POCKET (SSH) and
+  the Nedflix player run from BENTO. Unsaved work blocks it. It needs Luma, so it can't work in Azahar (BENTO says
+  so); on hardware it is untested so far.
 - **Packages (0.3):** `pkg` in the shell (or Packages in the menu) lists what's on the share, and
   `pkg install <name>`, `pkg update`, `pkg remove <name>`, `pkg installed` manage it. An installed package runs by
   name (`todo add milk`). The share is PULLDOWN's (`server=` in `sdmc:/3ds/pulldown/config.ini`, NFS or HTTP) plus
@@ -50,13 +57,36 @@ files (`require` finds `.lua` files beside `main.lua`). In `main.lua`, `arg` hol
 `APP.dir` is the installed folder and `APP.data` the package's data folder; `print`, `sleep(ms)`, `bento.get(url)`
 and the shell commands all work. `python tools/pkg_publish.py` puts every package on the share (Y:) and rewrites the
 index; `python tools/pkg_publish.py todo` does one. Bump `version=` to ship an update: `pkg update` picks it up.
-Examples: `pkgs/todo`, `pkgs/life`.
+Examples: `pkgs/todo`, `pkgs/life`, and with windows and the network, `pkgs/gopher`, `pkgs/irc`.
+
+What a package can call, besides Lua's own libraries and the shell commands:
+
+| Call | Does |
+|---|---|
+| `w = bento.window(title, [w, h])` | opens a window (it stays up after the program ends, until X) |
+| `w:add(text, [color])` → n | appends a line (wrapped to the window); colors: `ink dim title link sel alert` |
+| `w:set(n, text, [color])`, `w:clear()`, `w:count()` | changes line n, empties, counts |
+| `w:select(n)` / `w:select()` | highlights line n (0: none), scrolling it into view / which one |
+| `w:top(n)` / `w:top()` | scrolls line n to the top / which one |
+| `w:follow(true)` | keeps the newest line in view (chat) |
+| `w:title(s)`, `w:status(s)` | the title bar, a line at the bottom |
+| `w:prompt(p, [text])` / `w:prompt(nil)` | an input line (Enter queues a `"line"` event); hides it |
+| `w:input(p, [text])` → text or nil | asks for one line and waits |
+| `w:wait([ms])` → key | `"up" "down" "left" "right" "enter" "back" "esc" "tab"`, a character, `"^c"`, or `"line", text`; nil after ms; nil, `"closed"` |
+| `w:rows()`, `w:cols()`, `w:isopen()`, `w:close()` | |
+| `c = bento.tcp(host, port)` → c or nil, err | connects (8 s limit) |
+| `c:send(s)`, `c:recv([ms])`, `c:close()` | recv waits for data (or "" after ms); nil, `"closed"` at the end |
+| `bento.get(url)` → data or nil, err | an `http://` or `nfs://` file |
+| `sleep(ms)`, `bento.launch(path)`, `APP.dir`, `APP.data`, `arg` | |
+
+Everything that waits yields to the desktop; nothing blocks it.
 
 ## Build and test
 - `./build.sh`: builds in the `devkitpro/devkitarm` container, copies to `F:/builds/bento-3ds/<ver>/`, and puts it on
   the share as **bento** for PULLDOWN. `NOPUB=1 ./build.sh` only builds.
-- `python tools/azahar_run.py tour` (desktop), `shell` (Shell and Editor) and `pkg` (packages, from a local HTTP
-  server standing in for the share, with a hostile package that must be refused): drive BENTO in
+- `python tools/azahar_run.py tour` (desktop), `shell` (Shell and Editor), `pkg` (packages, from a local HTTP
+  server standing in for the share, with a hostile package that must be refused) and `net` (gopher and irc against
+  `tools/fake_servers.py`, and launching, which must be refused cleanly in Azahar): drive BENTO in
   Azahar through the autopilot (`sdmc:/3ds/bento/auto.txt`, commands listed in `source/main.c`), save
   `docs/screenshots/*.png` and check the log (under the autopilot, shell output is copied there as `| ` lines).
   Each prints PASS or FAIL. `script --script <file>` runs any autopilot file without checks.

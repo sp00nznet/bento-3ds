@@ -38,6 +38,7 @@ Win *wm_open(const App *app, void *st, const char *title, int w, int h) {
 	n->w = w; n->h = h;
 	n->x = 8 + cascade * 16; n->y = DESK_Y + 6 + cascade * 12;
 	cascade = (cascade + 1) % 6;
+	if (n->y + n->h > 240) n->y = 240 - n->h;   // a new window starts wholly on screen
 	clamp(n);
 	wins[nwins++] = n;
 	return n;

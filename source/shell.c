@@ -31,6 +31,7 @@ typedef struct {
 } Sh;
 
 #define SH(L) (*(Sh **)lua_getextraspace(L))
+bool shell_stopping(lua_State *L) { return SH(L)->stop; }
 static u64 slice_end;
 int shells_busy;
 
@@ -97,6 +98,11 @@ static int l_view(lua_State *L) { viewer_open(luaL_checkstring(L, 1)); return 0;
 static int l_files(lua_State *L) { files_open(luaL_checkstring(L, 1)); return 0; }
 static int l_cols(lua_State *L) { lua_pushinteger(L, wcols(SH(L)->win)); return 1; }
 static int l_clear(lua_State *L) { Sh *s = SH(L); while (s->nout) free(s->out[--s->nout]); return 0; }
+static int l_launch(lua_State *L) {
+	char err[96];
+	if (!ui_launch(luaL_checkstring(L, 1), err, sizeof err)) { lua_pushstring(L, err); return lua_error(L); }   // no position: it's for people
+	return 0;
+}
 static int l_sleep(lua_State *L) { SH(L)->wake = osGetTime() + luaL_checkinteger(L, 1); return lua_yield(L, 0); }
 
 // bento.get(url): the file at an http:// or nfs:// address, as a string (nil, error on failure). The transfer runs
@@ -139,10 +145,10 @@ static int l_get(lua_State *L) {
 
 static const luaL_Reg BENTO_LIB[] = { { "get", l_get }, { "dir", l_dir }, { "cwd", l_cwd }, { "chdir", l_chdir }, { "mkdir", l_mkdir },
 	{ "rmdir", l_rmdir }, { "isdir", l_isdir }, { "edit", l_edit }, { "view", l_view }, { "files", l_files },
-	{ "cols", l_cols }, { "clear", l_clear }, { "sleep", l_sleep }, { NULL, NULL } };
+	{ "cols", l_cols }, { "launch", l_launch }, { "clear", l_clear }, { "sleep", l_sleep }, { NULL, NULL } };
 
 static const char *CMDS[] = { "ls", "cd", "pwd", "cat", "cp", "mv", "rm", "mkdir", "rmdir", "edit", "view", "files",
-	"run", "clear", "help", "pkg", NULL };
+	"run", "clear", "help", "pkg", "launch", NULL };
 
 // "cp a.txt b" -> cp("a.txt","b"), when the first word is a command and the line doesn't look like Lua
 static bool as_command(const char *line, luaL_Buffer *b) {
@@ -356,6 +362,7 @@ void shell_open(const char *cmd) {
 	lua_settop(s->L, 0);
 	lua_register(s->L, "print", l_print);
 	luaL_newlib(s->L, BENTO_LIB);
+	bentolib_open(s->L);
 	lua_setglobal(s->L, "bento");
 	lua_getglobal(s->L, "package");
 	lua_pushstring(s->L, BENTO_DIR "/lib/?.lua;./?.lua");

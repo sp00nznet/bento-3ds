@@ -70,6 +70,47 @@ static void launch(int i) {
 
 void ui_want_keys(void) { set_panel(P_KEYS); }
 
+// ---- launching a .3dsx: Luma3DS's homebrew loader (the "hb:ldr" port) is told the file and its argv, then BENTO
+// restarts its own title, which the loader turns into that program, as the Homebrew Launcher does. Not in Azahar.
+static char launch_path[256];
+
+static Result hbldr_buf(Handle h, u32 cmd, const void *buf, u32 size) {
+	u32 *c = getThreadCommandBuffer();
+	c[0] = IPC_MakeHeader(cmd, 0, 2);
+	c[1] = IPC_Desc_StaticBuffer(size, cmd == 2 ? 0 : 1);
+	c[2] = (u32)buf;
+	Result r = svcSendSyncRequest(h);
+	return R_SUCCEEDED(r) ? (Result)c[1] : r;
+}
+
+static bool launch_check(const char *path, char *err, size_t n) {
+	struct stat st;
+	size_t l = strlen(path);
+	if (l < 6 || strcasecmp(path + l - 5, ".3dsx") || stat(path, &st)) { snprintf(err, n, "not a .3dsx: %s", path); return false; }
+	for (int i = nwins - 1; i >= 0; i--)   // unsaved work blocks it (and its window says so)
+		if (wins[i]->app->closing && !wins[i]->app->closing(wins[i])) { snprintf(err, n, "save or close %.40s first", wins[i]->title); wm_focus(wins[i]); return false; }
+	Handle h;
+	if (R_FAILED(svcConnectToPort(&h, "hb:ldr"))) { snprintf(err, n, "launching needs Luma3DS's homebrew loader (not in an emulator)"); return false; }
+	static u32 argv[0x400 / 4];   // the Homebrew Launcher's layout: argc, then the strings one after another
+	memset(argv, 0, sizeof argv);
+	argv[0] = 1;
+	snprintf((char *)&argv[1], sizeof argv - 4, "%s", path);
+	const char *target = strncmp(path, "sdmc:", 5) ? path : path + 5;
+	Result r = hbldr_buf(h, 2, target, strlen(target) + 1);
+	if (R_SUCCEEDED(r)) r = hbldr_buf(h, 3, argv, sizeof argv);
+	svcCloseHandle(h);
+	if (R_FAILED(r)) { snprintf(err, n, "the loader said no (%08lx)", r); return false; }
+	snprintf(launch_path, sizeof launch_path, "%s", path);   // the main loop closes up and goes
+	blog("launch %s", path);
+	return true;
+}
+
+bool ui_launch(const char *path, char *err, size_t n) {
+	if (launch_check(path, err, n)) return true;
+	blog("launch refused: %s", err);
+	return false;
+}
+
 // ---- the screens
 static void status_bar(void) {
 	C2D_DrawRectSolid(0, 0, 0.5f, 400, DESK_Y, C_BAR);
@@ -325,6 +366,7 @@ int main(void) {
 
 		auto_step();
 		wm_tick();
+		if (launch_path[0]) { aptSetChainloaderToSelf(); break; }   // ponytail: untested until hardware (no hb:ldr in Azahar)
 		render();
 		beta_frame();
 	}

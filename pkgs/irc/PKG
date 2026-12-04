@@ -1,0 +1,2 @@
+version=1.0
+about=an IRC client: irc [server [port [nick [#channel]]]]

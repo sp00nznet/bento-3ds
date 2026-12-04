@@ -7,7 +7,7 @@
 #include <stdbool.h>
 #include "font.h"
 
-#define BENTO_VER "0.3.0"
+#define BENTO_VER "0.4.0"
 #define BENTO_DIR "sdmc:/3ds/bento"
 
 #define C_DESK      C2D_Color32(0x30, 0x3a, 0x40, 0xff)
@@ -86,6 +86,11 @@ extern int shells_busy;                     // lines running right now, across e
 void shell_open(const char *cmd);          // cmd: a first line to run, or NULL
 void editor_open(const char *path);         // a text file, new or not; anything else goes to the Viewer
 
+// bentolib.c, shell.c (Lua side)
+struct lua_State;
+void bentolib_open(struct lua_State *L);    // adds window, tcp to the bento table on top of the stack
+bool shell_stopping(struct lua_State *L);   // Ctrl+C was pressed in this script's shell
+
 // net.c
 void net_init(void);
 char *net_get(const char *url, u32 *len, char *err, size_t errn);   // http:// or nfs://; malloc'd, NUL-terminated
@@ -93,4 +98,5 @@ char *net_get(const char *url, u32 *len, char *err, size_t errn);   // http:// o
 // main.c
 void blog(const char *fmt, ...);            // log.txt (and BETA LINE)
 extern bool bento_trace;                    // the autopilot is on: shells copy their output to log.txt
+bool ui_launch(const char *path, char *err, size_t n);   // a .3dsx, through Luma's loader; BENTO ends this frame
 void ui_want_keys(void);                    // show the keyboard: a typing app just opened

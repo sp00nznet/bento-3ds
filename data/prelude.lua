@@ -67,8 +67,19 @@ function edit(p) B.edit(abs(p)) end
 function view(p) B.view(abs(p)) end
 function files(p) B.files(abs(p)) end
 function run(p) return dofile(abs(p)) end
+function launch(p) B.launch(abs(p)) end   -- a .3dsx; BENTO closes and it starts (needs Luma3DS)
 function clear() B.clear() end
 sleep = B.sleep
+
+-- w:input(prompt, [text]): ask for a line in a window; the text, or nil if Esc or the window closes
+function B._win.input(w, prompt, text)
+  w:prompt(prompt, text)
+  while true do
+    local ev, t = w:wait()
+    if ev == 'line' then w:prompt(nil) return t end
+    if ev == 'esc' or ev == nil then w:prompt(nil) return nil end
+  end
+end
 
 -- ---- packages: <source>/index.txt lists "name<TAB>version<TAB>about"; <source>/<name>/<version>/ holds the files
 -- and a MANIFEST of them. Installed copies live in apps/<name>/ (with VERSION); an app's own data goes in
@@ -195,6 +206,6 @@ end
 
 function help() print([[
 files:  ls [dir]  cd [dir]  pwd  cat f  cp a b  mv a b  rm f  mkdir d  rmdir d
-apps:   edit f  view f  files [dir]  run f.lua  pkg  (installed packages run by name)
+apps:   edit f  view f  files [dir]  run f.lua  launch f.3dsx  pkg  (packages run by name)
 shell:  clear  help  sleep(ms)   Up/Down history, Ctrl+C stops, Ctrl+U/D scroll
 Anything else is Lua 5.4: 2^10, os.date(), for i=1,3 do print(i) end]]) end

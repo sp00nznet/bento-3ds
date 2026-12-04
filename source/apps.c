@@ -38,6 +38,7 @@ typedef struct {
 	char info[48];      // the selected entry's size, read once per selection
 	int info_for;
 	char jump[16];      // type-to-jump prefix
+	int arm;            // a .3dsx asked to launch once: index+1, so A again starts it
 	u64 jump_t;
 } Files;
 
@@ -106,6 +107,7 @@ static void files_draw(Win *w) {
 static void files_key(Win *w, int k) {
 	Files *f = w->st;
 	int page = wrows(w) - 3;
+	if (k != K_ENTER) f->arm = 0;
 	switch (k) {
 	case K_UP: if (f->sel > 0) f->sel--; break;
 	case K_DOWN: if (f->sel < f->n - 1) f->sel++; break;
@@ -115,6 +117,14 @@ static void files_key(Win *w, int k) {
 		if (!f->n) break;
 		char p[400];
 		join(p, sizeof p, f->path, f->e[f->sel].name);
+		size_t pl = strlen(p);
+		if (!f->e[f->sel].dir && pl > 5 && !strcasecmp(p + pl - 5, ".3dsx")) {   // launching closes BENTO: ask once
+			if (f->arm != f->sel + 1) { f->arm = f->sel + 1; snprintf(f->info, sizeof f->info, "A again starts it; BENTO closes"); f->info_for = f->sel; break; }
+			char err[96];
+			if (!ui_launch(p, err, sizeof err)) { snprintf(f->info, sizeof f->info, "%.47s", err); f->info_for = f->sel; }
+			f->arm = 0;
+			break;
+		}
 		if (!f->e[f->sel].dir) { editor_open(p); break; }
 		if (strlen(p) >= sizeof f->path) break;
 		strcpy(f->path, p);
