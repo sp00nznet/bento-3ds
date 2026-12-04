@@ -11,16 +11,19 @@ not a new kernel (path C) or a Linux distro (path A; linux-3ds still lacks a dep
    `tools/pkg_publish.py` on the PC. Packages are folders of files, not zips (no unzip needed on the 3DS).
 4. **Net and Apps**: *Done in 0.4.0, mostly*: a Lua window API and TCP API, so apps are packages; Gopher and IRC
    packages; launching `.3dsx` (our ports, GIBSON POCKET for SSH, the Nedflix player) through Luma's hb:ldr.
-   Left: **Gemini** (needs TLS: mbedtls, as GIBSON POCKET has), **VNC** (needs a pixel API in windows and RFB),
-   and trying launch on hardware (Azahar has no Luma, so only the refusal is tested).
+   Then in 0.5.0: **Gemini** (bento.tls on mbedtls, trust on first use), **VNC** (canvas windows, RFB in Lua), and
+   the **Apps** tile with background tasks. Left: trying launch on hardware (Azahar has no Luma, so only the refusal
+   is tested).
 
 Later, when it should sit on the HOME Menu: a CIA build (makerom, as bone did) with a banner.
 
-Ideas after step 4: a MENU tile listing installed packages (today they start from a shell, which waits while they
-run); TLS for Gemini and IRC on 6697; a pixel API for images and VNC; a CIA build.
+Ideas next: IRC over TLS (6697) now that bento.tls exists; VNC's faster encodings (CopyRect, hextile) and the
+stylus as its mouse; an image viewer on canvases; a CIA build.
 
-Known gaps in 0.4.0: an app started from a shell holds that shell until it ends (open another shell meanwhile);
-Ctrl+C reaches an app through its shell, not its window. From 0.3.0: package versions are compared as "different", not "newer" (republishing an older version
+Known gaps in 0.5.0: TLS is 1.2 only (mbedtls 2.28) and checks no certificate authority (apps pin fingerprints);
+VNC is raw pixels only, so a busy remote screen is slow over Wi-Fi; a background task with no window can't be
+stopped except by closing BENTO; an app started from a shell holds that shell (use start or the Apps tile).
+From 0.3.0: package versions are compared as "different", not "newer" (republishing an older version
 downgrades); no dependencies between packages; each NFS file is its own mount (about 0.8 s a file).
 Earlier ones: redraws every frame (fine for now; draw only on change if battery life suffers); Files has no
 delete/rename/copy of its own (the shell does them); the shell has no Tab completion and command arguments can't hold

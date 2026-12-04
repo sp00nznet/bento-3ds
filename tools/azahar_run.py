@@ -366,6 +366,88 @@ GEMINI_EXPECT = [
     r"\d quit$",
 ]
 
+# VNC against tools/fake_servers.py: the first frame, a click at a known spot, panning at the edge, keys mode,
+# a password login (5901, "bento", DES both ways: mbedtls here, cryptography there) and a wrong password.
+VNC = r"""wait 1000
+tap 265 54
+wait 300
+type vnc 127.0.0.1
+key Enter
+wait 5000
+shot vnc
+button LEFT
+button LEFT
+button LEFT
+button LEFT
+button LEFT
+button A
+wait 1500
+shot vnc-click
+button RIGHT
+button RIGHT
+button RIGHT
+button RIGHT
+button RIGHT
+button RIGHT
+button RIGHT
+button RIGHT
+button RIGHT
+button RIGHT
+button RIGHT
+button RIGHT
+button RIGHT
+button RIGHT
+button RIGHT
+button RIGHT
+button RIGHT
+button RIGHT
+button RIGHT
+button RIGHT
+button RIGHT
+button RIGHT
+button RIGHT
+button RIGHT
+button RIGHT
+button RIGHT
+button RIGHT
+button RIGHT
+button RIGHT
+button RIGHT
+button RIGHT
+wait 3000
+shot vnc-panned
+key Ctrl
+type t
+type hi
+key Enter
+wait 500
+button X
+idle
+type vnc 127.0.0.1:1 bento
+key Enter
+wait 5000
+shot vnc-auth
+button X
+idle
+type vnc 127.0.0.1:1 wrong
+key Enter
+wait 3000
+shot vnc-wrong
+button X
+idle
+button START
+tap 265 166
+"""
+VNC_EXPECT = [
+    r"= 800x600 at 0,0  pointer mode",
+    r"= 800x600 at 99,0  pointer mode",
+    r"= 800x600 at 99,0  keys mode",
+    r"= refused: wrong password",
+    r"launch Exit",
+    r"\d quit$",
+]
+VNC_SERVER_EXPECT = [r"^req full 0 0 398 205$", r"^ptr 159 102 1$", r"^ptr 159 102 0$", r"^req full 99 0 398 205$", r"^key 1 104$", r"^key 1 105$", r"^key 1 65293$", r"^auth ok$", r"^auth bad$"]
+
 PKG_EXPECT = [
     r"\| from http://127\.0\.0\.1:8399/\.bento-pkgs$",
     r"\| life +1\.0 +Conway",
@@ -498,7 +580,7 @@ def from_bmp(bmp, png):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("mode", choices=["tour", "shell", "pkg", "net", "gemini", "title", "script"])
+    ap.add_argument("mode", choices=["tour", "shell", "pkg", "net", "gemini", "vnc", "title", "script"])
     ap.add_argument("--script", help="script mode: an autopilot file to run (no checks)")
     ap.add_argument("--secs", type=int, default=120)
     ap.add_argument("--build", default=str(HERE / "bento.3dsx"))
@@ -508,13 +590,15 @@ def main():
     if a.mode == "title":
         auto.unlink(missing_ok=True)
     else:
-        auto.write_text(Path(a.script).read_text() if a.mode == "script" else {"tour": TOUR, "shell": SHELL, "pkg": PKG, "net": NET, "gemini": GEMINI}[a.mode])
+        auto.write_text(Path(a.script).read_text() if a.mode == "script" else {"tour": TOUR, "shell": SHELL, "pkg": PKG, "net": NET, "gemini": GEMINI, "vnc": VNC}[a.mode])
     server = None
     irc_log = None
     if a.mode == "pkg":
         server = pkg_setup(d)
     if a.mode == "net":
         server, irc_log = net_setup(d)
+    if a.mode == "vnc":
+        server, irc_log = net_setup(d, ("vnc",))
     if a.mode == "gemini":
         server, irc_log = net_setup(d, ("gemini",))
         kh = d / "data" / "gemini"
@@ -558,13 +642,16 @@ def main():
         (d / junk).unlink(missing_ok=True)
     if (d / "t").is_dir():
         (d / "t").rmdir()
-    missing = [e for e in {"tour": EXPECT, "shell": SHELL_EXPECT, "pkg": PKG_EXPECT, "net": NET_EXPECT, "gemini": GEMINI_EXPECT}[a.mode] if not re.search(e, text, re.M | re.S)]
+    missing = [e for e in {"tour": EXPECT, "shell": SHELL_EXPECT, "pkg": PKG_EXPECT, "net": NET_EXPECT, "gemini": GEMINI_EXPECT, "vnc": VNC_EXPECT}[a.mode] if not re.search(e, text, re.M | re.S)]
     if a.mode == "gemini":   # what BENTO remembered must be the servers' real certificates
         real = dict(l.split() for l in Path(str(irc_log) + ".fingerprints").read_text().splitlines())
         kh = (d / "data" / "gemini" / "known_hosts").read_text() if (d / "data" / "gemini" / "known_hosts").exists() else ""
         for host, port in (("127.0.0.1", "1965"), ("127.0.0.1:1966", "1966")):
             if f"{host} {real[port]}" not in kh:
                 missing.append(f"known_hosts lacks the real fingerprint for {host}")
+    if a.mode == "vnc":
+        got = Path(str(irc_log) + ".vnc").read_text(errors="replace") if Path(str(irc_log) + ".vnc").exists() else ""
+        missing += [f"vnc server never got {e}" for e in VNC_SERVER_EXPECT if not re.search(e, got, re.M)]
     if irc_log and a.mode == "net":
         got = irc_log.read_text(errors="replace") if irc_log.exists() else ""
         missing += [f"irc server never got {e}" for e in NET_SERVER_EXPECT if not re.search(e, got, re.M)]

@@ -14,6 +14,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 #include <mbedtls/ctr_drbg.h>
+#include <mbedtls/des.h>
 #include <mbedtls/entropy.h>
 #include <mbedtls/error.h>
 #include <mbedtls/net_sockets.h>
@@ -41,9 +42,13 @@ typedef struct {
 	bool prompting;
 	char prompt[48], in[256];
 	int len, cur;
+	bool canvas, dirty, ptr;   // pixels instead of lines (w:canvas); a crosshair at px, py
+	C3D_Tex tex;
+	int cw, ch, px, py;
 } LW;
 
 static void lw_free(LW *w) {
+	if (w->canvas) C3D_TexDelete(&w->tex);
 	for (int i = 0; i < w->n; i++) free(w->ln[i].s);
 	for (int i = 0; i < w->nlines; i++) free(w->lines[i]);
 	free(w->ln);
@@ -79,11 +84,30 @@ static void lw_key(Win *win, int k) {
 
 static int rows_of(const char *s, int cols) { int n = strlen(s); return n ? (n + cols - 1) / cols : 1; }
 
+static void canvas_draw(Win *win, LW *w) {
+	int vw = win->w - 2, vh = win->h - 13 - (w->status[0] ? 10 : 0);   // what of the canvas fits the window
+	if (vw > w->cw) vw = w->cw;
+	if (vh > w->ch) vh = w->ch;
+	if (vw <= 0 || vh <= 0) return;
+	if (w->dirty) { C3D_TexFlush(&w->tex); w->dirty = false; }
+	Tex3DS_SubTexture sub = { vw, vh, 0.0f, 1.0f, vw / (float)w->tex.width, 1.0f - vh / (float)w->tex.height };
+	C2D_Image img = { &w->tex, &sub };
+	C2D_DrawImageAt(img, win->x + 1, win->y + 13, 0.5f, NULL, 1.0f, 1.0f);
+	if (w->ptr && w->px >= 0 && w->py >= 0 && w->px < vw && w->py < vh) {   // the pointer: a crosshair, dark-edged
+		float x = win->x + 1 + w->px, y = win->y + 13 + w->py;
+		C2D_DrawRectSolid(x - 5, y - 1, 0.5f, 11, 3, C_INK);
+		C2D_DrawRectSolid(x - 1, y - 5, 0.5f, 3, 11, C_INK);
+		C2D_DrawRectSolid(x - 4, y, 0.5f, 9, 1, C_SEL);
+		C2D_DrawRectSolid(x, y - 4, 0.5f, 1, 9, C_SEL);
+	}
+}
+
 static void lw_draw(Win *win) {
 	LW *w = win->st;
 	int cols = wcols(win), rows = wrows(win);
 	int bottom = rows - (w->status[0] ? 1 : 0) - (w->prompting ? 1 : 0);   // rows for the lines
 	if (w->status[0]) wtext(win, 0, rows - 1, w->status, C_DIM);
+	if (w->canvas) { canvas_draw(win, w); return; }
 	if (w->prompting) {
 		char in[320];
 		snprintf(in, sizeof in, "%s%s", w->prompt, w->in);
@@ -270,10 +294,101 @@ static int w_wait(lua_State *L) {
 
 static int w_close(lua_State *L) { CHECK_W(L); if (w->open) wm_close(w->win); return 0; }
 
+// ---- pixels: w:canvas(width, height) turns the window into an RGB565 picture (lines no longer show);
+// w:blit(x, y, w, h, data) writes w*h little-endian RGB565 pixels at x, y (clipped); w:fill(x, y, w, h, rgb565);
+// w:pointer(x, y) shows a crosshair, w:pointer() hides it. canvas returns the size it got.
+static inline u32 tiled(int x, int y, int w) {   // 8x8 Morton tiles, as the GPU wants (font.c has the same)
+	return (((y >> 3) * (w >> 3) + (x >> 3)) << 6) + ((x & 1) | ((y & 1) << 1) | ((x & 2) << 1) |
+		((y & 2) << 2) | ((x & 4) << 2) | ((y & 4) << 3));
+}
+
+static int pow2(int v, int lo) { int p = lo; while (p < v) p <<= 1; return p; }
+
+static int w_canvas(lua_State *L) {
+	CHECK_W(L);
+	int cw = luaL_checkinteger(L, 2), ch = luaL_checkinteger(L, 3);
+	if (cw < 8) cw = 8; else if (cw > 512) cw = 512;
+	if (ch < 8) ch = 8; else if (ch > 256) ch = 256;
+	if (w->canvas) C3D_TexDelete(&w->tex);
+	if (!C3D_TexInit(&w->tex, pow2(cw, 64), pow2(ch, 64), GPU_RGB565)) { w->canvas = false; return luaL_error(L, "no memory for a canvas"); }
+	C3D_TexSetFilter(&w->tex, GPU_NEAREST, GPU_NEAREST);
+	memset(w->tex.data, 0, w->tex.size);
+	w->canvas = w->dirty = true;
+	w->cw = cw;
+	w->ch = ch;
+	lua_pushinteger(L, cw);
+	lua_pushinteger(L, ch);
+	return 2;
+}
+
+static int w_blit(lua_State *L) {
+	CHECK_W(L);
+	int x = luaL_checkinteger(L, 2), y = luaL_checkinteger(L, 3), bw = luaL_checkinteger(L, 4), bh = luaL_checkinteger(L, 5);
+	size_t len;
+	const u8 *d = (const u8 *)luaL_checklstring(L, 6, &len);
+	luaL_argcheck(L, w->canvas, 1, "no canvas");
+	luaL_argcheck(L, bw >= 0 && bh >= 0 && len >= (size_t)bw * bh * 2, 6, "too short for w*h pixels");
+	u16 *t = (u16 *)w->tex.data;
+	int tw = w->tex.width;
+	for (int r = 0; r < bh; r++) {
+		int ty = y + r;
+		if (ty < 0 || ty >= w->ch) continue;
+		const u8 *row = d + (size_t)r * bw * 2;
+		for (int c = 0; c < bw; c++) {
+			int tx = x + c;
+			if (tx >= 0 && tx < w->cw) t[tiled(tx, ty, tw)] = row[c * 2] | row[c * 2 + 1] << 8;
+		}
+	}
+	w->dirty = true;
+	return 0;
+}
+
+static int w_fill(lua_State *L) {
+	CHECK_W(L);
+	int x = luaL_checkinteger(L, 2), y = luaL_checkinteger(L, 3), bw = luaL_checkinteger(L, 4), bh = luaL_checkinteger(L, 5);
+	u16 col = (u16)luaL_checkinteger(L, 6);
+	luaL_argcheck(L, w->canvas, 1, "no canvas");
+	u16 *t = (u16 *)w->tex.data;
+	for (int ty = y < 0 ? 0 : y; ty < y + bh && ty < w->ch; ty++)
+		for (int tx = x < 0 ? 0 : x; tx < x + bw && tx < w->cw; tx++) t[tiled(tx, ty, w->tex.width)] = col;
+	w->dirty = true;
+	return 0;
+}
+
+static int w_pointer(lua_State *L) {
+	CHECK_W(L);
+	w->ptr = !lua_isnoneornil(L, 2);
+	if (w->ptr) { w->px = luaL_checkinteger(L, 2); w->py = luaL_checkinteger(L, 3); }
+	return 0;
+}
+
+// bento.vncauth(password, challenge): VNC's DES answer to a 16-byte challenge (the password's bits reversed as key)
+static int l_vncauth(lua_State *L) {
+	size_t pl, cl;
+	const char *pw = luaL_checklstring(L, 1, &pl);
+	const unsigned char *ch = (const unsigned char *)luaL_checklstring(L, 2, &cl);
+	luaL_argcheck(L, cl == 16, 2, "the challenge is 16 bytes");
+	unsigned char key[8] = { 0 }, out[16];
+	for (size_t i = 0; i < 8 && i < pl; i++) {
+		unsigned char b = pw[i], r = 0;
+		for (int k = 0; k < 8; k++) if (b & (1 << k)) r |= 0x80 >> k;
+		key[i] = r;
+	}
+	mbedtls_des_context des;
+	mbedtls_des_init(&des);
+	mbedtls_des_setkey_enc(&des, key);
+	mbedtls_des_crypt_ecb(&des, ch, out);
+	mbedtls_des_crypt_ecb(&des, ch + 8, out + 8);
+	mbedtls_des_free(&des);
+	lua_pushlstring(L, (const char *)out, 16);
+	return 1;
+}
+
 static const luaL_Reg WIN_METHODS[] = { { "add", w_add }, { "set", w_set }, { "clear", w_clear }, { "count", w_count },
 	{ "isopen", w_isopen }, { "follow", w_follow }, { "cols", w_cols }, { "rows", w_rows }, { "select", w_select },
 	{ "top", w_top }, { "title", w_title }, { "status", w_status }, { "prompt", w_prompt }, { "wait", w_wait },
-	{ "close", w_close }, { NULL, NULL } };
+	{ "close", w_close }, { "canvas", w_canvas }, { "blit", w_blit }, { "fill", w_fill }, { "pointer", w_pointer },
+	{ NULL, NULL } };
 
 // ---------------------------------------------------------------- TCP and TLS
 // bento.tcp(host, port) connects (on a thread: name lookup and connect block); c:send(s), c:recv([ms]) and c:close().
@@ -427,7 +542,7 @@ static int recv_k(lua_State *L, int status, lua_KContext ctx) {
 	CHECK_C(L);
 	if (shell_stopping(L)) return luaL_error(L, "interrupted");
 	if (c->fd < 0) { lua_pushnil(L); lua_pushstring(L, "closed"); return 2; }
-	char buf[4096];
+	static char buf[16384];   // ponytail: shared; recv_k copies it out before anything else can run
 	int n = c->tls_up ? mbedtls_ssl_read(&c->ssl, (unsigned char *)buf, sizeof buf) : recv(c->fd, buf, sizeof buf, 0);
 	if (n > 0) { lua_pushlstring(L, buf, n); return 1; }
 	bool again = c->tls_up ? n == MBEDTLS_ERR_SSL_WANT_READ || n == MBEDTLS_ERR_SSL_WANT_WRITE : n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK);
@@ -501,6 +616,8 @@ void bentolib_open(lua_State *L) {   // with the bento table on top of the stack
 	lua_setfield(L, -2, "tcp");
 	lua_pushcfunction(L, tls_new);
 	lua_setfield(L, -2, "tls");
+	lua_pushcfunction(L, l_vncauth);
+	lua_setfield(L, -2, "vncauth");
 	luaL_getmetatable(L, "bento.win");   // so the prelude can add Lua methods (w:input)
 	lua_getfield(L, -1, "__index");
 	lua_setfield(L, -3, "_win");

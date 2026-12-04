@@ -8,12 +8,20 @@ the GPU and sleep keep working.
 
 - **Top screen:** the desktop. Windows can overlap; the status bar shows the focused window, Wi-Fi, battery and the clock.
 - **Bottom screen:** the taskbar (MENU / DESK / KEYS, then one button per window), and below it one of:
-  - **MENU**: the launcher (Files, 3DS apps, Shell, Notes, Packages, About, Close all, Exit)
+  - **MENU**: the launcher (Files, 3DS apps, Shell, Notes, Apps, Packages, About, Close all, Exit)
   - **DESK**: the desktop in miniature: tap a window to focus it, drag it to move it, drag its corner to resize, double-tap its title to maximize
   - **KEYS**: a touch keyboard with Shift and Ctrl; keys go to the focused window. It comes up by itself when a typing app opens
-- **Net apps (0.4), as packages:** `pkg install gopher` (a Gopher browser: `gopher [host[:port][/type/selector]]`,
-  default gopher.floodgap.com) and `pkg install irc` (`irc [server [port [nick [#channel]]]]`, plain-text port 6667,
-  remembered for next time). Each opens its own window.
+- **Net apps, as packages:** each opens its own window.
+  - `gopher [host[:port][/type/selector]]`: a Gopher browser (default gopher.floodgap.com).
+  - `gemini [url]`: a Gemini browser over TLS. Certificates are trusted on first use: each site's fingerprint is
+    kept in `data/gemini/known_hosts`, and a changed one stops and asks before going on.
+  - `irc [server [port [nick [#channel]]]]`: an IRC client (plain-text port 6667; remembered for next time).
+  - `vnc host[:display] [password]`: a VNC viewer (raw 16-bit pixels, no password or a VNC password). It shows a
+    window-sized piece of the remote screen 1:1 and pans at the edges; arrows move the pointer, A/B/Tab click left,
+    right, middle, Ctrl+T switches to sending keys.
+- **Apps (0.5):** the Apps tile lists installed packages; A starts one in the background, so no shell waits on it.
+  `start <app> [args]` does the same from a shell. A background task that prints anything, or fails, gets a Shell
+  window showing it when it ends.
 - **Launching (0.4):** A on a `.3dsx` in Files (twice: BENTO closes) or `launch path.3dsx` in the shell starts it
   through Luma3DS's homebrew loader, the way the Homebrew Launcher does. That's how our ports, GIBSON POCKET (SSH) and
   the Nedflix player run from BENTO. Unsaved work blocks it. It needs Luma, so it can't work in Azahar (BENTO says
@@ -57,7 +65,8 @@ files (`require` finds `.lua` files beside `main.lua`). In `main.lua`, `arg` hol
 `APP.dir` is the installed folder and `APP.data` the package's data folder; `print`, `sleep(ms)`, `bento.get(url)`
 and the shell commands all work. `python tools/pkg_publish.py` puts every package on the share (Y:) and rewrites the
 index; `python tools/pkg_publish.py todo` does one. Bump `version=` to ship an update: `pkg update` picks it up.
-Examples: `pkgs/todo`, `pkgs/life`, and with windows and the network, `pkgs/gopher`, `pkgs/irc`.
+Examples: `pkgs/todo`, `pkgs/life`, and with windows and the network, `pkgs/gopher`, `pkgs/gemini`, `pkgs/irc`,
+`pkgs/vnc`.
 
 What a package can call, besides Lua's own libraries and the shell commands:
 
@@ -74,9 +83,15 @@ What a package can call, besides Lua's own libraries and the shell commands:
 | `w:input(p, [text])` → text or nil | asks for one line and waits |
 | `w:wait([ms])` → key | `"up" "down" "left" "right" "enter" "back" "esc" "tab"`, a character, `"^c"`, or `"line", text`; nil after ms; nil, `"closed"` |
 | `w:rows()`, `w:cols()`, `w:isopen()`, `w:close()` | |
+| `w:canvas(w, h)` → w, h | turns the window into an RGB565 picture (lines stop showing) |
+| `w:blit(x, y, w, h, data)`, `w:fill(x, y, w, h, rgb565)` | writes w*h little-endian RGB565 pixels (clipped); fills |
+| `w:pointer(x, y)` / `w:pointer()` | a crosshair over the canvas; hides it |
 | `c = bento.tcp(host, port)` → c or nil, err | connects (8 s limit) |
+| `c = bento.tls(host, port)`, `c:fingerprint()` | the same over TLS (mbedtls 2.28, TLS 1.2); the certificate is NOT checked against any authority: compare `c:fingerprint()` (SHA-256) with one you kept |
 | `c:send(s)`, `c:recv([ms])`, `c:close()` | recv waits for data (or "" after ms); nil, `"closed"` at the end |
 | `bento.get(url)` → data or nil, err | an `http://` or `nfs://` file |
+| `bento.start(line)` | runs a shell line as a background task |
+| `bento.vncauth(password, challenge)` | VNC's DES answer to a 16-byte challenge |
 | `sleep(ms)`, `bento.launch(path)`, `APP.dir`, `APP.data`, `arg` | |
 
 Everything that waits yields to the desktop; nothing blocks it.
@@ -85,8 +100,10 @@ Everything that waits yields to the desktop; nothing blocks it.
 - `./build.sh`: builds in the `devkitpro/devkitarm` container, copies to `F:/builds/bento-3ds/<ver>/`, and puts it on
   the share as **bento** for PULLDOWN. `NOPUB=1 ./build.sh` only builds.
 - `python tools/azahar_run.py tour` (desktop), `shell` (Shell and Editor), `pkg` (packages, from a local HTTP
-  server standing in for the share, with a hostile package that must be refused) and `net` (gopher and irc against
-  `tools/fake_servers.py`, and launching, which must be refused cleanly in Azahar): drive BENTO in
+  server standing in for the share, with a hostile package that must be refused), `net` (gopher, irc and the Apps
+  tile against `tools/fake_servers.py`, and launching, which must be refused cleanly in Azahar), `gemini` (TLS,
+  trust on first use, a changed certificate; checks the kept fingerprints are the real ones) and `vnc` (pixels, a
+  click at a known spot, panning, keys, a password login and a wrong one): drive BENTO in
   Azahar through the autopilot (`sdmc:/3ds/bento/auto.txt`, commands listed in `source/main.c`), save
   `docs/screenshots/*.png` and check the log (under the autopilot, shell output is copied there as `| ` lines).
   Each prints PASS or FAIL. `script --script <file>` runs any autopilot file without checks.
