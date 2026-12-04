@@ -21,7 +21,8 @@ the GPU and sleep keep working.
     right, middle, Ctrl+T switches to sending keys.
 - **Music (0.6):** `music [folder | file | list.m3u]` (a package) plays MP3 and Ogg Vorbis from the SD card
   (default `sdmc:/music`), or from the share through an `.m3u` of `nfs://` or `http://` URLs. A plays from the picked
-  song to the end of the folder, Left/Right skip, `[` `]` jump 10 s, space or A on the playing song pauses. The music
+  song to the end of the folder. Songs stream as they play, so length doesn't matter (an hour's podcast is fine);
+  only an `http://` song is fetched whole first (32 MB at most). Left/Right skip, `[` `]` jump 10 s, space or A on the playing song pauses. The music
   goes on when the window closes: the status bar shows the song and time, and the button at the taskbar's right end
   pauses it. Needs the sound firmware every Luma setup should have: `sdmc:/3ds/dspfirm.cdc`, which DSP1 dumps once.
 - **Apps (0.5):** the Apps tile lists installed packages; A starts one in the background, so no shell waits on it.

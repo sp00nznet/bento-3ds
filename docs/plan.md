@@ -26,8 +26,8 @@ Later, when it should sit on the HOME Menu: a CIA build (makerom, as bone did) w
 Ideas next: IRC over TLS (6697) now that bento.tls exists; VNC's faster encodings (CopyRect, hextile) and the
 stylus as its mouse; an image viewer on canvases; a CIA build.
 
-Known gaps in 0.6.0: a song is read whole into memory first (32 MB at most, so no long mixes or podcasts yet; a
-short pause while each one loads); no tags (the file name is the title); closing the lid sleeps, which pauses
+Known gaps in 0.6.0: songs stream from the SD card and the share at any length (0.6.1), but an http:// song is
+fetched whole first (32 MB at most); long MP3s seek by bytes (exact for constant bitrate, close for variable); no tags (the file name is the title); closing the lid sleeps, which pauses
 the music; on an Old 3DS the MP3 decoder's speed is untested (log.txt says "underrun" if it can't keep up).
 From 0.5.0: TLS is 1.2 only (mbedtls 2.28) and checks no certificate authority (apps pin fingerprints);
 VNC is raw pixels only, so a busy remote screen is slow over Wi-Fi; a background task with no window can't be

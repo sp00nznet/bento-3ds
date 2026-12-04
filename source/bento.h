@@ -7,7 +7,7 @@
 #include <stdbool.h>
 #include "font.h"
 
-#define BENTO_VER "0.6.0"
+#define BENTO_VER "0.6.1"
 #define BENTO_DIR "sdmc:/3ds/bento"
 
 #define C_DESK      C2D_Color32(0x30, 0x3a, 0x40, 0xff)
@@ -102,6 +102,8 @@ void music_exit(void);
 // net.c
 void net_init(void);
 char *net_get(const char *url, u32 *len, char *err, size_t errn);   // http:// or nfs://; malloc'd, NUL-terminated
+#include <stdio.h>
+FILE *net_open(const char *url, char *err, size_t errn, char **mem);   // a path or URL to read; free *mem after fclose
 
 // main.c
 void blog(const char *fmt, ...);            // log.txt (and BETA LINE)

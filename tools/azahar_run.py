@@ -485,6 +485,17 @@ wait 1500
 button X
 wait 1500
 shot music-bg
+type music sdmc:/podcasts/long.mp3
+key Enter
+wait 3000
+type ]
+wait 300
+type ]
+wait 300
+type ]
+wait 1500
+shot music-long
+button X
 button START
 tap 265 166
 """
@@ -505,6 +516,8 @@ MUSIC_EXPECT = [
     r"= > 02 two[^\n]*\n(.*\n)*?.*= A plays",       # s stopped it
     r"\+   deep",                                   # into More/ and back
     r"shot music-bg \(2 windows, top: Shell",       # the window closed, the music didn't
+    r"music: sdmc:/podcasts/long\.mp3 \(44100 Hz, 1 ch, (299\d|300\d) s\)",   # 48 MB, streamed; no Info tag, so its length is from the bitrate
+    r"= > long  0:3\d / (49:5\d|50:0\d)",              # three jumps of 10 s
     r"launch Exit",
     r"\d quit$",
 ]
@@ -601,6 +614,10 @@ def music_setup(d):
     tone(m / "04 three.mp3", 550, 2, ["-ac", "1", "-ar", "32000", "-b:a", "64k"])
     shutil.copy(m / "04 three.mp3", m / "More" / "deep.mp3")
     (m / "notes.txt").write_text("not a song\n")
+    long = sd / "podcasts" / "long.mp3"   # over the old 32 MB limit; made once (it takes a while)
+    if not long.exists():
+        long.parent.mkdir(exist_ok=True)
+        tone(long, 330, 3000, ["-ac", "1", "-ar", "44100", "-b:a", "128k", "-write_xing", "0"])
     fw = sd / "3ds" / "dspfirm.cdc"
     if not fw.exists():
         fw.write_bytes(b"\0" * 1024)
@@ -669,6 +686,7 @@ def main():
     ap.add_argument("mode", choices=["tour", "shell", "pkg", "net", "gemini", "vnc", "music", "title", "script"])
     ap.add_argument("--script", help="script mode: an autopilot file to run (no checks)")
     ap.add_argument("--secs", type=int, default=120)
+    ap.add_argument("--pkgs", default="", help="script mode: packages from pkgs/ to install first, comma-separated")
     ap.add_argument("--build", default=str(HERE / "bento.3dsx"))
     a = ap.parse_args()
     d = instance()
@@ -685,6 +703,8 @@ def main():
         server, irc_log = net_setup(d)
     if a.mode == "music":
         music_setup(d)
+    if a.pkgs:
+        net_setup_pkgs(d, a.pkgs.split(","))
     if a.mode == "vnc":
         server, irc_log = net_setup(d, ("vnc",))
     if a.mode == "gemini":

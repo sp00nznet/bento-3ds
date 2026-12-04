@@ -12,7 +12,6 @@
 #define MINIMP3_NO_STDIO
 #include "minimp3_ex.h"
 #define STB_VORBIS_HEADER_ONLY
-#define STB_VORBIS_NO_STDIO
 #define STB_VORBIS_NO_PUSHDATA_API
 #include "stb_vorbis.c"   // the code is in vorbis.c
 
@@ -35,7 +34,9 @@ static bool dsp_up;
 static ndspWaveBuf wb[NBUF];
 static bool inflight[NBUF];
 static s16 *pcm;
-static u8 *data;                // the whole song file
+static FILE *src;               // the song, read as it plays (any length)
+static char *mem;               // an http:// song, fetched whole
+static u64 bps, start;          // MP3: bytes a second and where the audio starts, for seeking by bytes
 static mp3dec_ex_t mp3;
 static bool is_mp3;
 static stb_vorbis *ogg;
@@ -45,22 +46,14 @@ static void unload(void) {
 	memset(inflight, 0, sizeof inflight);
 	if (ogg) { stb_vorbis_close(ogg); ogg = NULL; }
 	if (is_mp3) { mp3dec_ex_close(&mp3); is_mp3 = false; }
-	free(data);
-	data = NULL;
+	if (src) { fclose(src); src = NULL; }
+	free(mem);
+	mem = NULL;
 }
 
-static u8 *read_file(const char *path, u32 *size) {   // ponytail: whole file in memory (32 MB cap); stream for long mixes
-	FILE *f = fopen(path, "rb");
-	if (!f) { snprintf(err, sizeof err, "can't open %.80s", path); return NULL; }
-	fseek(f, 0, SEEK_END);
-	long l = ftell(f);
-	fseek(f, 0, SEEK_SET);
-	u8 *b = l > 0 && l <= 32 << 20 ? malloc(l) : NULL;
-	if (!b || fread(b, 1, l, f) != (size_t)l) { free(b); b = NULL; snprintf(err, sizeof err, "can't read %.80s (32 MB at most)", path); }
-	fclose(f);
-	*size = l;
-	return b;
-}
+static size_t io_read(void *buf, size_t n, void *f) { return fread(buf, 1, n, f); }
+static int io_seek(uint64_t pos, void *f) { return fseeko(f, pos, SEEK_SET); }
+static mp3dec_io_t io = { io_read, NULL, io_seek, NULL };
 
 static bool load(int i) {
 	unload();
@@ -69,23 +62,30 @@ static bool load(int i) {
 	snprintf(path, sizeof path, "%s", i < n ? list[i] : "");
 	LightLock_Unlock(&lk);
 	at = i; state = M_LOADING; played = len = 0; err[0] = 0;
-	u32 size = 0;
-	data = strstr(path, "://") ? (u8 *)net_get(path, &size, err, sizeof err) : read_file(path, &size);
-	if (!data) return false;
+	if (!(src = net_open(path, err, sizeof err, &mem))) return false;
+	fseeko(src, 0, SEEK_END);
+	u64 size = ftello(src);
+	fseeko(src, 0, SEEK_SET);
 	const char *ext = strrchr(path, '.');
 	if (ext && !strcasecmp(ext, ".ogg")) {
 		int e;
-		ogg = stb_vorbis_open_memory(data, size, &e, NULL);
+		ogg = stb_vorbis_open_file(src, 0, &e, NULL);
 		if (!ogg) { snprintf(err, sizeof err, "not Ogg Vorbis (%d)", e); return false; }
 		hz = stb_vorbis_get_info(ogg).sample_rate;
 		ch = 2;   // stb mixes anything down (or up) to stereo
 		len = stb_vorbis_stream_length_in_samples(ogg);
 	} else {
-		is_mp3 = !mp3dec_ex_open_buf(&mp3, data, size, MP3D_SEEK_TO_SAMPLE);
-		if (!is_mp3 || !mp3.samples || mp3.info.channels < 1) { snprintf(err, sizeof err, "not an MP3"); return false; }
+		// no scan of the whole file (an hour's podcast is 60 MB): the length comes from the VBR/Info tag or the
+		// bitrate, and seeks go by bytes. Exact for constant bitrate, close for variable.
+		io.read_data = io.seek_data = src;
+		is_mp3 = !mp3dec_ex_open_cb(&mp3, &io, MP3D_SEEK_TO_BYTE | MP3D_DO_NOT_SCAN);
+		if (!is_mp3 || mp3.info.channels < 1 || !mp3.info.hz) { snprintf(err, sizeof err, "not an MP3"); return false; }
 		hz = mp3.info.hz;
 		ch = mp3.info.channels;
+		start = mp3.start_offset;
 		len = mp3.samples / ch;
+		bps = len ? (size - start) * hz / len : (u64)mp3.info.bitrate_kbps * 125;
+		if (!len && bps) len = (size - start) * hz / bps;
 	}
 	ndspChnSetInterp(0, NDSP_INTERP_LINEAR);
 	ndspChnSetRate(0, hz);
@@ -124,15 +124,15 @@ static void player(void *arg) {
 			if (f > len) f = len;
 			ndspChnWaveBufClear(0);
 			memset(inflight, 0, sizeof inflight);
-			if (ogg) stb_vorbis_seek(ogg, f); else mp3dec_ex_seek(&mp3, f * ch);
+			if (ogg) stb_vorbis_seek(ogg, f); else mp3dec_ex_seek(&mp3, start + f * bps / hz);
 			played = f;
 			eof = false;
 		}
 		if (state == M_PLAYING) {
-			int busy = 0;
+			int busy = 0, ran = 0;   // ran: buffers that finished playing just now
 			for (int b = 0; b < NBUF; b++) {
 				if (wb[b].status == NDSP_WBUF_QUEUED || wb[b].status == NDSP_WBUF_PLAYING) { busy++; continue; }
-				if (inflight[b]) { played += wb[b].nsamples; inflight[b] = false; }
+				if (inflight[b]) { played += wb[b].nsamples; inflight[b] = false; ran++; }
 				if (eof) continue;
 				int got = decode(wb[b].data_pcm16);
 				if (got <= 0) { eof = true; continue; }
@@ -141,7 +141,7 @@ static void player(void *arg) {
 				ndspChnWaveBufAdd(0, &wb[b]);
 				inflight[b] = true;
 			}
-			if (!busy && !eof && played && !warned) { blog("music: underrun (decoding is too slow)"); warned = true; }
+			if (ran && !busy && !eof && !warned) { blog("music: underrun (decoding is too slow)"); warned = true; }
 			if (eof && !busy && want == -1) { if (at + 1 < n) want = at + 1; else { unload(); state = M_STOPPED; } }   // the song ended
 		}
 		svcSleepThread(10 * 1000 * 1000);
