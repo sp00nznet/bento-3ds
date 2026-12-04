@@ -6,6 +6,7 @@
 | `data/font6x10.bdf` | X11 misc-fixed `6x10.bdf`, same repo and commit | public domain | 99abf27fa2ca5a5171cad3df13aed2d4c55e73698cb141981b3e2268c733f64c |
 | `source/font.c`, `source/font.h` | gibson-pocket-3ds (ours), `font_textn` added | MIT | |
 | `source/betaline.h` | shelf-3ds/betaline (ours) | MIT | |
-| `common.mk` | devkitPro's 3DS application template, via gibson-pocket-3ds | devkitPro examples (public domain) | |
+| `third_party/lua/` | Lua 5.4.7, [lua.org/ftp/lua-5.4.7.tar.gz](https://www.lua.org/ftp/lua-5.4.7.tar.gz) (sha256 matches lua.org's list), `src/` without `lua.c` and `luac.c` | MIT (in `lua.h`) | tarball 9fbf5e28ef86c69858f6d3d34eccc32e911c1a28b4120ff3e84aaa70cfbf1e30 |
+| `common.mk` | devkitPro's 3DS application template, via gibson-pocket-3ds (SOURCES and INCLUDES made overridable) | devkitPro examples (public domain) | |
 
 Everything else is written for this repo.

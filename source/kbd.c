@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
-enum { T_CHAR, T_ESC, T_TAB, T_BKSP, T_ENTER, T_SHIFT, T_SPACE, T_LEFT, T_UP, T_DOWN, T_RIGHT };
+enum { T_CHAR, T_ESC, T_TAB, T_BKSP, T_ENTER, T_SHIFT, T_SPACE, T_CTRL, T_LEFT, T_UP, T_DOWN, T_RIGHT };
 
 typedef struct {
 	char label[8];
@@ -16,7 +16,7 @@ typedef struct {
 static Key keys[64];
 static int nkeys, pressed = -1;
 static u64 pressed_until;
-static bool shift;
+static bool shift, ctrl;
 
 static Key *add(const char *label, int kind, int w, int *x, int y) {
 	Key *k = &keys[nkeys++];
@@ -42,7 +42,7 @@ void kbd_init(void) {
 	{ Key *k = add("\\", T_CHAR, 22, &x, 56); k->ch = '\\'; k->sh = '|'; }
 	x = 3; add("Esc", T_ESC, 36, &x, 86); row_chars("asdfghjkl;'", "ASDFGHJKL:\"", &x, 86); add("Enter", T_ENTER, 38, &x, 86);
 	x = 3; add("Shift", T_SHIFT, 47, &x, 116); row_chars("zxcvbnm,./", "ZXCVBNM<>?", &x, 116); add("Shift", T_SHIFT, 47, &x, 116);
-	x = 3; x += 47; add("", T_SPACE, 176, &x, 146);
+	x = 3; add("Ctrl", T_CTRL, 47, &x, 146); add("", T_SPACE, 176, &x, 146);
 	add("\xe2\x86\x90", T_LEFT, 22, &x, 146); add("\xe2\x86\x91", T_UP, 22, &x, 146);
 	add("\xe2\x86\x93", T_DOWN, 22, &x, 146); add("\xe2\x86\x92", T_RIGHT, 22, &x, 146);
 }
@@ -51,10 +51,14 @@ static void fire(int i) {
 	Key *k = &keys[i];
 	pressed = i;
 	pressed_until = osGetTime() + 80;
-	static const int map[] = { 0, K_ESC, K_TAB, K_BACK, K_ENTER, 0, ' ', K_LEFT, K_UP, K_DOWN, K_RIGHT };
+	static const int map[] = { 0, K_ESC, K_TAB, K_BACK, K_ENTER, 0, ' ', 0, K_LEFT, K_UP, K_DOWN, K_RIGHT };
 	if (k->kind == T_SHIFT) { shift = !shift; return; }
-	wm_key(k->kind == T_CHAR ? (unsigned char)(shift ? k->sh : k->ch) : map[k->kind]);
-	shift = false;   // one-shot
+	if (k->kind == T_CTRL) { ctrl = !ctrl; return; }
+	int c = k->kind == T_CHAR ? (unsigned char)(shift ? k->sh : k->ch) : map[k->kind];
+	if (ctrl && c >= 'a' && c <= 'z') c &= 0x1f;   // Ctrl+letter: 1..26
+	else if (ctrl && c >= 'A' && c <= 'Z') c &= 0x1f;
+	wm_key(c);
+	shift = ctrl = false;   // one-shot latches
 }
 
 void kbd_touch(int x, int y) {
@@ -85,7 +89,7 @@ void kbd_draw(void) {
 	if (pressed >= 0 && osGetTime() >= pressed_until) pressed = -1;
 	for (int i = 0; i < nkeys; i++) {
 		Key *k = &keys[i];
-		bool lit = i == pressed || (k->kind == T_SHIFT && shift);
+		bool lit = i == pressed || (k->kind == T_SHIFT && shift) || (k->kind == T_CTRL && ctrl);
 		C2D_DrawRectSolid(k->x, k->y, 0.5f, k->w, k->h, lit ? C_SEL : C_WIN);
 		const char *l = k->label;
 		char tmp[2] = { 0 };

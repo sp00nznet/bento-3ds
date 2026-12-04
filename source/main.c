@@ -20,7 +20,9 @@ static C3D_RenderTarget *top, *bot;
 static bool quit_now;
 static FILE *logfile;
 
-static void blog(const char *fmt, ...) {
+bool bento_trace;
+
+void blog(const char *fmt, ...) {
 	char line[256];
 	va_list ap;
 	va_start(ap, fmt);
@@ -38,8 +40,9 @@ static void set_panel(int p) {
 // ---- MENU: the launcher tiles
 typedef struct { const char *name, *what; } Tile;
 static const Tile TILES[] = {
-	{ "Files", "the SD card" }, { "3DS apps", "sdmc:/3ds" }, { "About", "this console" },
-	{ "Close all", "every window" }, { "Exit", "back to HOME" },
+	{ "Files", "the SD card" }, { "3DS apps", "sdmc:/3ds" }, { "Shell", "Lua and files" },
+	{ "Notes", "a scratch file" }, { "About", "this console" }, { "Close all", "every window" },
+	{ "Exit", "back to HOME" },
 };
 #define NTILES (int)(sizeof TILES / sizeof *TILES)
 #define TILE_W 100
@@ -52,12 +55,19 @@ static void launch(int i) {
 	switch (i) {
 	case 0: files_open("sdmc:/"); break;
 	case 1: files_open("sdmc:/3ds"); break;
-	case 2: about_open(); break;
-	case 3: while (nwins) wm_close(wins[0]); break;
-	case 4: quit_now = true; return;
+	case 2: shell_open(); return;                      // these two bring up the keyboard
+	case 3: editor_open(BENTO_DIR "/notes.txt"); return;
+	case 4: about_open(); break;
+	case 5: case 6:   // unsaved work stays open (its window says so); Exit goes only when everything closed
+		for (int w = nwins - 1; w >= 0; w--) if (w < nwins) wm_try_close(wins[w]);
+		if (i == 6 && !nwins) quit_now = true;
+		if (nwins) set_panel(P_DESK);
+		return;
 	}
-	if (i != 3) set_panel(panel_before_menu);
+	set_panel(panel_before_menu);
 }
+
+void ui_want_keys(void) { set_panel(P_KEYS); }
 
 // ---- the screens
 static void status_bar(void) {
@@ -125,7 +135,7 @@ static void render(void) {
 			tile_pos(i, &x, &y);
 			C2D_DrawRectSolid(x + 2, y + 2, 0.5f, TILE_W, TILE_H, C_SHADOW);
 			C2D_DrawRectSolid(x, y, 0.5f, TILE_W, TILE_H, C_WIN);
-			C2D_DrawRectSolid(x, y, 0.5f, 4, TILE_H, i == 4 ? C_TITLE : C_DIR);
+			C2D_DrawRectSolid(x, y, 0.5f, 4, TILE_H, i == 6 ? C_TITLE : C_DIR);
 			font_text(&font_big, x + 10, y + 12, TILES[i].name, C_INK);
 			font_text(&font_small, x + 10, y + 30, TILES[i].what, C_DIM);
 		}
@@ -201,6 +211,7 @@ static void auto_load(void) {
 	}
 	fclose(f);
 	blog("autopilot %d lines", auto_n);
+	bento_trace = auto_n > 0;
 }
 
 static u32 button_bit(const char *s) {
@@ -250,13 +261,14 @@ int main(void) {
 	font_init();
 	kbd_init();
 	blog("BENTO " BENTO_VER);
+	hidSetRepeatParameters(24, 4);   // frames: start after 0.4 s, then 15 a second
 	auto_load();
 	files_open("sdmc:/");
 
 	bool touching = false;
 	while (aptMainLoop() && !quit_now) {
 		hidScanInput();
-		u32 down = hidKeysDown() | auto_down;
+		u32 adown = auto_down, down = hidKeysDown() | adown;
 		auto_down = 0;
 		circlePosition cp;
 		hidCircleRead(&cp);
@@ -290,16 +302,18 @@ int main(void) {
 
 		static const struct { u32 key; int k; } BTN[] = { { KEY_DUP, K_UP }, { KEY_DDOWN, K_DOWN }, { KEY_DLEFT, K_LEFT },
 			{ KEY_DRIGHT, K_RIGHT }, { KEY_A, K_ENTER }, { KEY_B, K_BACK } };
-		for (unsigned i = 0; i < sizeof BTN / sizeof *BTN; i++) if (down & BTN[i].key) wm_key(BTN[i].k);
+		u32 rep = hidKeysDownRepeat() | adown;   // held D-pad and B repeat, for the editor and shell
+		for (unsigned i = 0; i < sizeof BTN / sizeof *BTN; i++) if (rep & BTN[i].key) wm_key(BTN[i].k);
 		if (down & KEY_L) wm_cycle(-1);
 		if (down & KEY_R) wm_cycle(1);
-		if (down & KEY_X) wm_close(wm_top());
+		if (down & KEY_X) wm_try_close(wm_top());
 		if (down & KEY_SELECT) wm_toggle_max(wm_top());
 		if (down & KEY_Y) set_panel(panel == P_KEYS ? P_DESK : P_KEYS);
 		if (down & KEY_START) set_panel(panel == P_MENU ? panel_before_menu : P_MENU);
 		if (abs(cp.dx) > 20 || abs(cp.dy) > 20) wm_move(wm_top(), cp.dx / 30, -cp.dy / 30);   // ponytail: fixed speed curve; tune on hardware
 
 		auto_step();
+		wm_tick();
 		render();
 		beta_frame();
 	}

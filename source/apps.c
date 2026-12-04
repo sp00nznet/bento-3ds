@@ -16,6 +16,17 @@ static void human(char *o, size_t n, unsigned long long b) {
 	snprintf(o, n, i == 0 ? "%.0f %c" : v < 10 ? "%.1f %cB" : "%.0f %cB", v, u[i]);
 }
 
+bool is_text(const char *path, long max) {
+	FILE *f = fopen(path, "rb");
+	if (!f) return false;
+	char b[1024];
+	size_t n = fread(b, 1, sizeof b, f);
+	fseek(f, 0, SEEK_END);
+	long size = ftell(f);
+	fclose(f);
+	return size <= max && !memchr(b, 0, n);
+}
+
 // ---------------------------------------------------------------- Files
 #define MAX_ENT 2000   // ponytail: a fixed cap; a folder with more shows the first 2000 and says so
 typedef struct { char name[256]; bool dir; } Ent;
@@ -104,7 +115,7 @@ static void files_key(Win *w, int k) {
 		if (!f->n) break;
 		char p[400];
 		join(p, sizeof p, f->path, f->e[f->sel].name);
-		if (!f->e[f->sel].dir) { viewer_open(p); break; }
+		if (!f->e[f->sel].dir) { editor_open(p); break; }
 		if (strlen(p) >= sizeof f->path) break;
 		strcpy(f->path, p);
 		files_load(w, f, NULL);

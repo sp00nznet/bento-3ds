@@ -7,7 +7,7 @@
 #include <stdbool.h>
 #include "font.h"
 
-#define BENTO_VER "0.1.0"
+#define BENTO_VER "0.2.0"
 #define BENTO_DIR "sdmc:/3ds/bento"
 
 #define C_DESK      C2D_Color32(0x30, 0x3a, 0x40, 0xff)
@@ -24,7 +24,7 @@
 #define C_SHADOW    C2D_Color32(0x0c, 0x10, 0x12, 0x90)
 #define C_WHITE     C2D_Color32(0xff, 0xff, 0xff, 0xff)
 
-// keys sent to a window: printable ASCII, or one of these
+// keys sent to a window: printable ASCII, Ctrl+letter as 1..26, or one of these
 enum { K_UP = 0x100, K_DOWN, K_LEFT, K_RIGHT, K_ENTER, K_BACK, K_ESC, K_TAB };
 
 typedef struct Win Win;
@@ -32,6 +32,8 @@ typedef struct {
 	void (*draw)(Win *w);       // the client area, through wtext/wbar
 	void (*key)(Win *w, int k);
 	void (*close)(Win *w);      // free w->st
+	bool (*closing)(Win *w);    // optional: false keeps the window open (unsaved work)
+	void (*tick)(Win *w);       // optional: once a frame, focused or not (a running script)
 } App;
 struct Win {
 	int x, y, w, h;             // outer rect on the top screen
@@ -43,12 +45,13 @@ struct Win {
 };
 
 // wm.c
-#define MAX_WIN 12
+#define MAX_WIN 32
 #define DESK_Y 12               // the status bar is above
 extern Win *wins[MAX_WIN];      // back to front: the last is focused
 extern int nwins;
 Win *wm_open(const App *app, void *st, const char *title, int w, int h);
 void wm_close(Win *w);
+bool wm_try_close(Win *w);      // asks the app first; true if it closed
 void wm_focus(Win *w);
 Win *wm_top(void);
 void wm_cycle(int dir);
@@ -56,6 +59,7 @@ void wm_move(Win *w, int dx, int dy);
 void wm_resize(Win *w, int dw, int dh);
 void wm_toggle_max(Win *w);
 void wm_key(int k);
+void wm_tick(void);
 void wm_draw(void);
 int wcols(Win *w), wrows(Win *w);
 void wtext(Win *w, int col, int row, const char *s, u32 c);
@@ -69,9 +73,19 @@ void desk_touch(bool down, int x, int y);
 void kbd_init(void);
 void kbd_draw(void);
 void kbd_touch(int x, int y);
-bool kbd_press(const char *label);   // as a tap: "a", "A", "Enter", "Bksp", "Up"...
+bool kbd_press(const char *label);   // as a tap: "a", "A", "Enter", "Bksp", "Up", "Ctrl"...
 
 // apps.c
 void files_open(const char *path);
 void viewer_open(const char *path);
 void about_open(void);
+bool is_text(const char *path, long max);   // readable, no NUL in its first KB, at most max bytes
+
+// shell.c, editor.c
+void shell_open(void);
+void editor_open(const char *path);         // a text file, new or not; anything else goes to the Viewer
+
+// main.c
+void blog(const char *fmt, ...);            // log.txt (and BETA LINE)
+extern bool bento_trace;                    // the autopilot is on: shells copy their output to log.txt
+void ui_want_keys(void);                    // show the keyboard: a typing app just opened

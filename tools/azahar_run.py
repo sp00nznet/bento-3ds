@@ -32,6 +32,7 @@ wait 300
 type rea
 button A
 wait 400
+panel DESK
 shot viewer
 button DOWN
 button DOWN
@@ -54,7 +55,7 @@ shot up
 button X
 wait 200
 button START
-tap 265 54
+tap 160 110
 wait 300
 shot about
 button L
@@ -63,16 +64,120 @@ tap 300 100
 wait 200
 shot keys
 button START
-tap 160 110
+tap 57 166
 """
+# Step 2: the Shell (file commands, Lua, a runaway loop stopped with Ctrl+C, sleep) and the Editor (new file, save,
+# the unsaved-changes guard). "|" lines in the log are the shell's output.
+SHELL = r"""wait 1000
+tap 265 54
+wait 300
+shot shell-open
+type help
+key Enter
+type cd 3ds/bento
+key Enter
+type ls
+key Enter
+type mkdir t
+key Enter
+type cp readme.txt t
+key Enter
+type mv t/readme.txt t/r2.txt
+key Enter
+type ls t
+key Enter
+type cat t/r2.txt
+key Enter
+wait 500
+type rm t/r2.txt
+key Enter
+type rmdir t
+key Enter
+type ls
+key Enter
+type 2^10
+key Enter
+type for i=1,3 do print(i*i) end
+key Enter
+type pwd
+key Enter
+wait 300
+shot shell-cmds
+type while true do end
+key Enter
+wait 1500
+shot shell-running
+key Ctrl
+type c
+wait 300
+type sleep(300) print('woke')
+key Enter
+wait 800
+type cat nothere.txt
+key Enter
+type edit hello.txt
+key Enter
+wait 300
+type hello bento
+key Enter
+type second line
+key Ctrl
+type s
+wait 300
+shot editor
+button X
+wait 200
+type cat hello.txt
+key Enter
+wait 300
+type edit hello.txt
+key Enter
+wait 300
+type x
+button X
+wait 200
+shot guard
+button X
+wait 200
+type view readme.txt
+key Enter
+wait 300
+shot shell-view
+button X
+wait 200
+shot shell-end
+button START
+tap 57 166
+"""
+SHELL_EXPECT = [
+    r"\| BENTO shell, Lua 5\.4\.7",
+    r"\| files:  ls",
+    r"\| shots/ +auto\.txt +log\.txt +readme\.txt",
+    r"\| r2\.txt",
+    r"\| line 59 col col",
+    r"\| 1024\.0",
+    r"\| 1\n.*\| 4\n.*\| 9",
+    r"\| sdmc:/3ds/bento/?$",
+    r"shot shell-running \(2 windows, top: Shell ",
+    r"\| (shell:1: )?interrupted",
+    r"\| woke",
+    r"\| sdmc:/3ds/bento/nothere\.txt: No such file",
+    r"saved sdmc:/3ds/bento/hello\.txt, 2 lines",
+    r"\| hello bento\n.*\| second line",
+    r"shot guard \(3 windows, top: \*hello\.txt - Editor",
+    r"shot shell-view \(3 windows, top: View - readme\.txt",
+    r"shot shell-end \(2 windows, top: Shell ",
+    r"launch Exit",
+    r"\d quit$",
+]
 EXPECT = [
     r"shot boot \(1 windows, top: Files - sdmc:/",
     r"launch 3DS apps",
     r"shot apps \(2 windows, top: Files - 3ds ",
-    r"shot viewer \(3 windows, top: View - readme\.txt at 40,42 300x180\)",
-    r"shot maximized \(3 windows, top: View - readme\.txt at 0,12 400x228\)",
-    r"shot moved \(3 windows, top: View - readme\.txt at (8[8-9]|9[0-2]),(8[6-9]|9[0-2]) 300x180\)",
-    r"shot resized \(3 windows, top: View - readme\.txt at \d+,\d+ 25[0-2]x14[2-5]\)",
+    r"shot viewer \(3 windows, top: readme\.txt - Editor at 40,42 300x180\)",
+    r"shot maximized \(3 windows, top: readme\.txt - Editor at 0,12 400x228\)",
+    r"shot moved \(3 windows, top: readme\.txt - Editor at (8[8-9]|9[0-2]),(8[6-9]|9[0-2]) 300x180\)",
+    r"shot resized \(3 windows, top: readme\.txt - Editor at \d+,\d+ 25[0-2]x14[2-5]\)",
     r"shot cycled \(3 windows, top: Files - bento ",
     r"shot up \(3 windows, top: Files - 3ds ",
     r"shot about \(3 windows, top: About BENTO",
@@ -128,7 +233,8 @@ def from_bmp(bmp, png):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("mode", choices=["tour", "title"])
+    ap.add_argument("mode", choices=["tour", "shell", "title", "script"])
+    ap.add_argument("--script", help="script mode: an autopilot file to run (no checks)")
     ap.add_argument("--secs", type=int, default=120)
     ap.add_argument("--build", default=str(HERE / "bento.3dsx"))
     a = ap.parse_args()
@@ -137,7 +243,7 @@ def main():
     if a.mode == "title":
         auto.unlink(missing_ok=True)
     else:
-        auto.write_text(TOUR)
+        auto.write_text(Path(a.script).read_text() if a.mode == "script" else TOUR if a.mode == "tour" else SHELL)
     log = d / "log.txt"
     log.unlink(missing_ok=True)
     shots = HERE / "docs" / "screenshots"
@@ -168,9 +274,13 @@ def main():
     p.kill()
     text = log.read_text(errors="replace") if log.exists() else ""
     print(text[-4000:])
-    if a.mode == "title":
+    if a.mode in ("title", "script"):
         return 0
-    missing = [e for e in EXPECT if not re.search(e, text, re.M)]
+    for junk in ("hello.txt", "t/r2.txt"):
+        (d / junk).unlink(missing_ok=True)
+    if (d / "t").is_dir():
+        (d / "t").rmdir()
+    missing = [e for e in (EXPECT if a.mode == "tour" else SHELL_EXPECT) if not re.search(e, text, re.M | re.S)]
     for e in missing:
         print("MISSING:", e)
     print("PASS" if not missing else "FAIL")

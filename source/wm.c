@@ -26,7 +26,11 @@ static void clamp(Win *w) {   // keep the title bar reachable
 }
 
 Win *wm_open(const App *app, void *st, const char *title, int w, int h) {
-	if (nwins == MAX_WIN) wm_close(wins[0]);   // ponytail: the oldest window goes; a "too many" prompt if anyone minds
+	if (nwins == MAX_WIN) {   // the oldest window that will go quietly
+		int i = 0;
+		while (i < nwins && wins[i]->app->closing && !wins[i]->app->closing(wins[i])) i++;
+		wm_close(wins[i < nwins ? i : 0]);   // ponytail: 32 windows all with unsaved work: the oldest is lost
+	}
 	static int cascade;
 	Win *n = calloc(1, sizeof *n);
 	n->app = app; n->st = st;
@@ -51,6 +55,13 @@ void wm_close(Win *w) {
 	nwins--;
 	if (w->app->close) w->app->close(w);
 	free(w);
+}
+
+bool wm_try_close(Win *w) {
+	if (!w) return false;
+	if (w->app->closing && !w->app->closing(w)) { wm_focus(w); return false; }
+	wm_close(w);
+	return true;
 }
 
 void wm_focus(Win *w) {
@@ -80,6 +91,13 @@ void wm_toggle_max(Win *w) {
 	if (w->max) { w->x = w->rx; w->y = w->ry; w->w = w->rw; w->h = w->rh; }
 	else { w->rx = w->x; w->ry = w->y; w->rw = w->w; w->rh = w->h; w->x = 0; w->y = DESK_Y; w->w = 400; w->h = 240 - DESK_Y; }
 	w->max = !w->max;
+}
+
+void wm_tick(void) {   // over a copy: a tick may open windows
+	Win *snap[MAX_WIN];
+	int n = nwins;
+	memcpy(snap, wins, sizeof(Win *) * n);
+	for (int i = 0; i < n; i++) if (index_of(snap[i]) >= 0 && snap[i]->app->tick) snap[i]->app->tick(snap[i]);
 }
 
 void wm_key(int k) { Win *w = wm_top(); if (w && w->app->key) w->app->key(w, k); }
