@@ -7,7 +7,7 @@
 #include <stdbool.h>
 #include "font.h"
 
-#define BENTO_VER "0.2.0"
+#define BENTO_VER "0.3.0"
 #define BENTO_DIR "sdmc:/3ds/bento"
 
 #define C_DESK      C2D_Color32(0x30, 0x3a, 0x40, 0xff)
@@ -82,8 +82,13 @@ void about_open(void);
 bool is_text(const char *path, long max);   // readable, no NUL in its first KB, at most max bytes
 
 // shell.c, editor.c
-void shell_open(void);
+extern int shells_busy;                     // lines running right now, across every shell
+void shell_open(const char *cmd);          // cmd: a first line to run, or NULL
 void editor_open(const char *path);         // a text file, new or not; anything else goes to the Viewer
+
+// net.c
+void net_init(void);
+char *net_get(const char *url, u32 *len, char *err, size_t errn);   // http:// or nfs://; malloc'd, NUL-terminated
 
 // main.c
 void blog(const char *fmt, ...);            // log.txt (and BETA LINE)

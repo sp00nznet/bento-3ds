@@ -1,0 +1,4 @@
+[submodule "third_party/libnfs-src"]
+	path = third_party/libnfs-src
+	url = https://github.com/sahlberg/libnfs.git
+	ignore = untracked

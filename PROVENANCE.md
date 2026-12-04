@@ -7,6 +7,8 @@
 | `source/font.c`, `source/font.h` | gibson-pocket-3ds (ours), `font_textn` added | MIT | |
 | `source/betaline.h` | shelf-3ds/betaline (ours) | MIT | |
 | `third_party/lua/` | Lua 5.4.7, [lua.org/ftp/lua-5.4.7.tar.gz](https://www.lua.org/ftp/lua-5.4.7.tar.gz) (sha256 matches lua.org's list), `src/` without `lua.c` and `luac.c` | MIT (in `lua.h`) | tarball 9fbf5e28ef86c69858f6d3d34eccc32e911c1a28b4120ff3e84aaa70cfbf1e30 |
+| `third_party/libnfs-src` | [sahlberg/libnfs](https://github.com/sahlberg/libnfs) tag libnfs-8.0.1 (504caa8), a submodule | LGPL-2.1, linked statically as PULLDOWN does; the source and its 3DS build (`third_party/libnfs-3ds`) are in this repo, so it can be relinked | |
+| `third_party/libnfs-3ds/` | shelf-3ds `third_party/libnfs-3ds` (ours): Makefile, config.h, compat3ds.c/h | MIT | |
 | `common.mk` | devkitPro's 3DS application template, via gibson-pocket-3ds (SOURCES and INCLUDES made overridable) | devkitPro examples (public domain) | |
 
 Everything else is written for this repo.

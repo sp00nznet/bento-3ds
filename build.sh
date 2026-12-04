@@ -6,12 +6,13 @@
 #   ./build.sh            SHARE= ./build.sh   (skip the share)        NOPUB=1 ./build.sh (build only)
 set -e
 cd "$(dirname "$0")"
+git submodule update --init third_party/libnfs-src
 OUT=${OUT:-/f/builds/bento-3ds}
 SHARE=${SHARE-/y/releases/3ds}   # Y: is beta on dpiprox; NFS clients see /beta/releases/3ds
 VER=${VER:-$(date +%Y%m%d-%H%M)-$(git rev-parse --short HEAD 2>/dev/null || echo dev)}
 
 MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W 2>/dev/null || pwd)":/w -w /w devkitpro/devkitarm \
-	sh -c "make -j8"
+	sh -c "make deps && make -j8"
 [ -n "$NOPUB" ] && exit 0
 mkdir -p "$OUT/$VER"
 cp bento.3dsx "$OUT/$VER/"

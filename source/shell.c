@@ -1,5 +1,5 @@
 // Shell: a Lua 5.4 prompt in a window, one lua_State per shell. "ls 3ds" style lines call the file commands
-// (defined in PRELUDE below); anything else is Lua ("2+2" prints 4). Each line runs as a coroutine that yields
+// (defined in data/prelude.lua); anything else is Lua ("2+2" prints 4). Each line runs as a coroutine that yields
 // every few ms (a count hook), so a long or endless script never freezes the desktop; Ctrl+C stops it.
 #include "bento.h"
 #include <dirent.h>
@@ -12,6 +12,7 @@
 #include "lauxlib.h"
 #include "lua.h"
 #include "lualib.h"
+#include "prelude_lua.h"   // data/prelude.lua: the built-in commands
 
 #define OUT_MAX 300
 typedef struct {
@@ -31,6 +32,7 @@ typedef struct {
 
 #define SH(L) (*(Sh **)lua_getextraspace(L))
 static u64 slice_end;
+int shells_busy;
 
 static void put_line(Sh *s, const char *p, int n) {
 	if (s->nout == OUT_MAX) { free(s->out[0]); memmove(s->out, s->out + 1, sizeof(char *) * (OUT_MAX - 1)); s->nout--; }
@@ -97,83 +99,71 @@ static int l_cols(lua_State *L) { lua_pushinteger(L, wcols(SH(L)->win)); return 
 static int l_clear(lua_State *L) { Sh *s = SH(L); while (s->nout) free(s->out[--s->nout]); return 0; }
 static int l_sleep(lua_State *L) { SH(L)->wake = osGetTime() + luaL_checkinteger(L, 1); return lua_yield(L, 0); }
 
-static const luaL_Reg BENTO_LIB[] = { { "dir", l_dir }, { "cwd", l_cwd }, { "chdir", l_chdir }, { "mkdir", l_mkdir },
+// bento.get(url): the file at an http:// or nfs:// address, as a string (nil, error on failure). The transfer runs
+// on its own thread while the script yields, so the desktop keeps drawing.
+typedef struct {
+	char url[512], err[128];
+	char *buf;
+	u32 len;
+	volatile bool done;
+	Thread t;
+} Job;
+
+static void job_fn(void *a) { Job *j = a; j->buf = net_get(j->url, &j->len, j->err, sizeof j->err); j->done = true; }
+
+static int get_k(lua_State *L, int status, lua_KContext ctx) {
+	(void)status;
+	Job *j = (Job *)ctx;
+	if (!j->done && !SH(L)->stop && lua_isyieldable(L)) return lua_yieldk(L, 0, ctx, get_k);
+	// ponytail: Ctrl+C waits for the transfer to give up (NFS times out at 5 s); a cancel flag if that's too slow
+	threadJoin(j->t, U64_MAX);
+	threadFree(j->t);
+	int n = 1;
+	if (j->buf) lua_pushlstring(L, j->buf, j->len);
+	else { luaL_pushfail(L); lua_pushstring(L, j->err); n = 2; }
+	free(j->buf);
+	free(j);
+	if (SH(L)->stop) return luaL_error(L, "interrupted");
+	return n;
+}
+
+static int l_get(lua_State *L) {
+	Job *j = calloc(1, sizeof *j);
+	snprintf(j->url, sizeof j->url, "%s", luaL_checkstring(L, 1));
+	s32 prio = 0x30;
+	svcGetThreadPriority(&prio, CUR_THREAD_HANDLE);
+	j->t = threadCreate(job_fn, j, 64 * 1024, prio + 1, -2, false);   // below the desktop: it runs while we wait for vblank
+	if (!j->t) { free(j); luaL_pushfail(L); lua_pushstring(L, "can't start a thread"); return 2; }
+	return get_k(L, LUA_OK, (lua_KContext)j);
+}
+
+static const luaL_Reg BENTO_LIB[] = { { "get", l_get }, { "dir", l_dir }, { "cwd", l_cwd }, { "chdir", l_chdir }, { "mkdir", l_mkdir },
 	{ "rmdir", l_rmdir }, { "isdir", l_isdir }, { "edit", l_edit }, { "view", l_view }, { "files", l_files },
 	{ "cols", l_cols }, { "clear", l_clear }, { "sleep", l_sleep }, { NULL, NULL } };
 
-static const char PRELUDE[] =
-	"local B = bento\n"
-	"local function try(v, e, ...) if not v then error(e, 0) end return v, e, ... end   -- assert, minus the position\n"
-	"function B.abs(p)   -- absolute, with . and .. folded\n"
-	"  p = p or '.'\n"
-	"  if not p:find(':') and p:sub(1, 1) ~= '/' then local c = B.cwd(); p = c .. (c:sub(-1) == '/' and '' or '/') .. p end\n"
-	"  if not p:find(':') then p = 'sdmc:' .. p end   -- a bare /path (the 3DS cwd can come back as just /)\n"
-	"  local dev, rest = p:match('^([^:]+:)(.*)$')\n"
-	"  local t = {}\n"
-	"  for seg in rest:gmatch('[^/]+') do\n"
-	"    if seg == '..' then t[#t] = nil elseif seg ~= '.' then t[#t + 1] = seg end\n"
-	"  end\n"
-	"  return dev .. '/' .. table.concat(t, '/')\n"
-	"end\n"
-	"local abs = B.abs\n"
-	"local function into(a, b) b = abs(b) if B.isdir(b) then return b .. '/' .. a:match('[^/]*$') end return b end\n"
-	"function ls(p)\n"
-	"  local t = try(B.dir(abs(p)))\n"
-	"  table.sort(t, function(a, b)\n"
-	"    local da, db = a:sub(-1) == '/', b:sub(-1) == '/'\n"
-	"    if da ~= db then return da end\n"
-	"    return a:lower() < b:lower()\n"
-	"  end)\n"
-	"  local w = 1\n"
-	"  for _, n in ipairs(t) do w = math.max(w, #n + 2) end\n"
-	"  local per, row = math.max(1, B.cols() // w), {}\n"
-	"  for i, n in ipairs(t) do\n"
-	"    row[#row + 1] = n .. string.rep(' ', w - #n)\n"
-	"    if #row == per or i == #t then print(table.concat(row)) row = {} end\n"
-	"  end\n"
-	"end\n"
-	"function cd(p) try(B.chdir(abs(p or 'sdmc:/'))) end\n"
-	"function pwd() print(B.cwd()) end\n"
-	"function cat(p) local f = try(io.open(abs(p), 'rb')) for l in f:lines() do print(l) end f:close() end\n"
-	"function cp(a, b)\n"
-	"  local i = try(io.open(abs(a), 'rb'))\n"
-	"  local o = try(io.open(into(a, b), 'wb'))\n"
-	"  while true do local s = i:read(65536) if not s then break end try(o:write(s)) end\n"
-	"  i:close() try(o:close())\n"
-	"end\n"
-	"function mv(a, b) try(os.rename(abs(a), into(a, b))) end\n"
-	"function rm(p) try(os.remove(abs(p))) end\n"
-	"function mkdir(p) try(B.mkdir(abs(p))) end\n"
-	"function rmdir(p) try(B.rmdir(abs(p))) end\n"
-	"function edit(p) B.edit(abs(p)) end\n"
-	"function view(p) B.view(abs(p)) end\n"
-	"function files(p) B.files(abs(p)) end\n"
-	"function run(p) return dofile(abs(p)) end\n"
-	"function clear() B.clear() end\n"
-	"sleep = B.sleep\n"
-	"function help() print([[\n"
-	"files:  ls [dir]  cd [dir]  pwd  cat f  cp a b  mv a b  rm f  mkdir d  rmdir d\n"
-	"apps:   edit f  view f  files [dir]  run f.lua\n"
-	"shell:  clear  help  sleep(ms)   Up/Down history, Ctrl+C stops, Ctrl+U/D scroll\n"
-	"Anything else is Lua 5.4: 2^10, os.date(), for i=1,3 do print(i) end]]) end\n";
-
 static const char *CMDS[] = { "ls", "cd", "pwd", "cat", "cp", "mv", "rm", "mkdir", "rmdir", "edit", "view", "files",
-	"run", "clear", "help", NULL };
+	"run", "clear", "help", "pkg", NULL };
 
 // "cp a.txt b" -> cp("a.txt","b"), when the first word is a command and the line doesn't look like Lua
 static bool as_command(const char *line, luaL_Buffer *b) {
-	char word[16];
+	char word[33];
 	int n = 0;
-	while (line[n] && line[n] != ' ' && n < 15) { word[n] = line[n]; n++; }
+	while (line[n] && line[n] != ' ' && n < 32) { word[n] = line[n]; n++; }
 	word[n] = 0;
 	if (strpbrk(line, "(=\"'{")) return false;
-	bool known = false;
+	bool known = false, app = false;
 	for (int i = 0; CMDS[i]; i++) if (!strcmp(CMDS[i], word)) known = true;
+	if (!known && word[0] && strspn(word, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") == strlen(word)) {
+		char p[96];   // an installed package: bento.app("todo", ...)
+		struct stat st;
+		snprintf(p, sizeof p, BENTO_DIR "/apps/%s/main.lua", word);
+		app = known = !stat(p, &st);
+	}
 	if (!known) return false;
-	luaL_addstring(b, word);
-	luaL_addchar(b, '(');
+	if (app) { luaL_addstring(b, "bento.app([["); luaL_addstring(b, word); luaL_addstring(b, "]]"); }
+	else { luaL_addstring(b, word); luaL_addchar(b, '('); }
 	const char *p = line + n;
-	for (bool first = true;;) {
+	for (bool first = !app;;) {
 		while (*p == ' ') p++;
 		if (!*p) break;
 		if (!first) luaL_addchar(b, ',');
@@ -194,6 +184,7 @@ static void hook(lua_State *L, lua_Debug *ar) {
 }
 
 static void finish(Sh *s) {
+	shells_busy--;
 	luaL_unref(s->L, LUA_REGISTRYINDEX, s->co_ref);
 	s->co = NULL;
 	s->stop = false;
@@ -206,6 +197,18 @@ static void run_line(Sh *s, const char *line) {
 	luaL_buffinit(L, &b);
 	bool cmd = as_command(line, &b);
 	luaL_pushresult(&b);
+	if (!cmd && line[strspn(line, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")] == 0) {
+		bool nil = lua_getglobal(L, line) == LUA_TNIL;   // one bare word that is nothing: say so, not "nil"
+		lua_settop(L, 0);
+		if (nil) {
+			char m[96];
+			snprintf(m, sizeof m, "%.40s: no such command (help lists them, pkg finds more)", line);
+			sh_print(s, m);
+			return;
+		}
+		luaL_buffinit(L, &b);   // the stack was cleared: start the (empty) buffer again
+		luaL_pushresult(&b);
+	}
 	const char *code = cmd ? lua_tostring(L, -1) : line;
 	char *ret = malloc(strlen(line) + 8);
 	sprintf(ret, "return %s", line);
@@ -220,6 +223,7 @@ static void run_line(Sh *s, const char *line) {
 	s->co_ref = luaL_ref(L, LUA_REGISTRYINDEX);
 	lua_settop(L, 0);
 	lua_sethook(s->co, hook, LUA_MASKCOUNT, 1000);
+	shells_busy++;
 	s->wake = 0;
 }
 
@@ -331,6 +335,7 @@ static void sh_draw(Win *w) {
 
 static void sh_close(Win *w) {
 	Sh *s = w->st;
+	if (s->co) shells_busy--;
 	lua_close(s->L);
 	for (int i = 0; i < s->nout; i++) free(s->out[i]);
 	for (int i = 0; i < s->nhist; i++) free(s->hist[i]);
@@ -339,7 +344,7 @@ static void sh_close(Win *w) {
 
 static const App SHELL = { sh_draw, sh_key, sh_close, NULL, sh_tick };
 
-void shell_open(void) {
+void shell_open(const char *cmd) {
 	Sh *s = calloc(1, sizeof *s);
 	s->L = luaL_newstate();
 	SH(s->L) = s;   // threads copy the main state's extra space
@@ -356,11 +361,17 @@ void shell_open(void) {
 	lua_pushstring(s->L, BENTO_DIR "/lib/?.lua;./?.lua");
 	lua_setfield(s->L, -2, "path");
 	lua_settop(s->L, 0);
-	if (luaL_dostring(s->L, PRELUDE)) sh_print(s, lua_tostring(s->L, -1));
+	if (luaL_loadbuffer(s->L, (const char *)prelude_lua, prelude_lua_size, "=bento") || lua_pcall(s->L, 0, 0, 0))
+		sh_print(s, lua_tostring(s->L, -1));
 	lua_settop(s->L, 0);
 	chdir("sdmc:/");   // launched without a path (Azahar), the cwd is a bare "/"
 	if (!getcwd(s->cwd, sizeof s->cwd)) strcpy(s->cwd, "sdmc:/");
 	sh_print(s, "BENTO shell, " LUA_RELEASE ". Type help.");
 	s->win = wm_open(&SHELL, s, "Shell", 300, 180);
 	ui_want_keys();
+	if (cmd) {   // as if typed
+		snprintf(s->line, sizeof s->line, "%s", cmd);
+		s->len = s->cur = strlen(s->line);
+		sh_key(s->win, K_ENTER);
+	}
 }

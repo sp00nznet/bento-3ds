@@ -5,3 +5,6 @@ build/
 *.map
 CLAUDE.md
 .claude/
+third_party/out/
+third_party/*-3ds/*.a
+third_party/*-3ds/*.o

@@ -210,6 +210,11 @@ $(OUTPUT).elf	:	$(OFILES)
 	@echo $(notdir $<)
 	@$(bin2o)
 
+# Lua sources in data/, embedded (shell.c's prelude)
+%.lua.o	%_lua.h :	%.lua
+	@echo $(notdir $<)
+	@$(bin2o)
+
 # the misc-fixed BDF fonts in data/, parsed at startup (font.c)
 %.bdf.o	%_bdf.h :	%.bdf
 	@echo $(notdir $<)

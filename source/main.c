@@ -41,8 +41,8 @@ static void set_panel(int p) {
 typedef struct { const char *name, *what; } Tile;
 static const Tile TILES[] = {
 	{ "Files", "the SD card" }, { "3DS apps", "sdmc:/3ds" }, { "Shell", "Lua and files" },
-	{ "Notes", "a scratch file" }, { "About", "this console" }, { "Close all", "every window" },
-	{ "Exit", "back to HOME" },
+	{ "Notes", "a scratch file" }, { "Packages", "from the share" }, { "About", "this console" },
+	{ "Close all", "every window" }, { "Exit", "back to HOME" },
 };
 #define NTILES (int)(sizeof TILES / sizeof *TILES)
 #define TILE_W 100
@@ -55,12 +55,13 @@ static void launch(int i) {
 	switch (i) {
 	case 0: files_open("sdmc:/"); break;
 	case 1: files_open("sdmc:/3ds"); break;
-	case 2: shell_open(); return;                      // these two bring up the keyboard
+	case 2: shell_open(NULL); return;                  // these three bring up the keyboard
 	case 3: editor_open(BENTO_DIR "/notes.txt"); return;
-	case 4: about_open(); break;
-	case 5: case 6:   // unsaved work stays open (its window says so); Exit goes only when everything closed
+	case 4: shell_open("pkg"); return;
+	case 5: about_open(); break;
+	case 6: case 7:   // unsaved work stays open (its window says so); Exit goes only when everything closed
 		for (int w = nwins - 1; w >= 0; w--) if (w < nwins) wm_try_close(wins[w]);
-		if (i == 6 && !nwins) quit_now = true;
+		if (i == 7 && !nwins) quit_now = true;
 		if (nwins) set_panel(P_DESK);
 		return;
 	}
@@ -135,7 +136,7 @@ static void render(void) {
 			tile_pos(i, &x, &y);
 			C2D_DrawRectSolid(x + 2, y + 2, 0.5f, TILE_W, TILE_H, C_SHADOW);
 			C2D_DrawRectSolid(x, y, 0.5f, TILE_W, TILE_H, C_WIN);
-			C2D_DrawRectSolid(x, y, 0.5f, 4, TILE_H, i == 6 ? C_TITLE : C_DIR);
+			C2D_DrawRectSolid(x, y, 0.5f, 4, TILE_H, i == 7 ? C_TITLE : C_DIR);
 			font_text(&font_big, x + 10, y + 12, TILES[i].name, C_INK);
 			font_text(&font_small, x + 10, y + 30, TILES[i].what, C_DIM);
 		}
@@ -190,7 +191,7 @@ static void dump_shot(const char *name) {
 
 // ---- the autopilot: BENTO_DIR/auto.txt, one command a line, for driving it in Azahar
 //   wait <ms> | button <A|B|X|Y|L|R|START|SELECT|UP|DOWN|LEFT|RIGHT> | tap <x> <y> | drag <x0> <y0> <x1> <y1>
-//   type <text> | key <label> | panel <MENU|DESK|KEYS> | shot <name> | quit
+//   type <text> | key <label> | panel <MENU|DESK|KEYS> | shot <name> | idle (until no shell is busy, 60 s at most) | quit
 static char **auto_lines;
 static int auto_n, auto_at;
 static u64 auto_wait_until;
@@ -224,6 +225,15 @@ static u32 button_bit(const char *s) {
 
 static void auto_step(void) {
 	if (auto_at >= auto_n || drag_f >= 0 || osGetTime() < auto_wait_until) return;
+	static u64 idle_until;
+	if (!strncmp(auto_lines[auto_at], "idle", 4)) {
+		if (!idle_until) idle_until = osGetTime() + 60000;
+		if (shells_busy && osGetTime() < idle_until) return;
+		blog("auto: idle%s", shells_busy ? " TIMEOUT" : "");
+		idle_until = 0;
+		auto_at++;
+		return;
+	}
 	char *l = auto_lines[auto_at++], cmd[16] = "", arg[200] = "";
 	sscanf(l, "%15s %199[^\n]", cmd, arg);
 	blog("auto: %s", l);
@@ -260,6 +270,7 @@ int main(void) {
 	logfile = fopen(BENTO_DIR "/log.txt", "w");
 	font_init();
 	kbd_init();
+	net_init();
 	blog("BENTO " BENTO_VER);
 	hidSetRepeatParameters(24, 4);   // frames: start after 0.4 s, then 15 a second
 	auto_load();
@@ -323,6 +334,8 @@ int main(void) {
 	while (nwins) wm_close(wins[0]);
 	C2D_Fini();
 	C3D_Fini();
+	socExit();
+	httpcExit();
 	ptmuExit();
 	cfguExit();
 	gfxExit();

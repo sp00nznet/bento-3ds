@@ -55,7 +55,7 @@ shot up
 button X
 wait 200
 button START
-tap 160 110
+tap 265 110
 wait 300
 shot about
 button L
@@ -64,7 +64,7 @@ tap 300 100
 wait 200
 shot keys
 button START
-tap 57 166
+tap 160 166
 """
 # Step 2: the Shell (file commands, Lua, a runaway loop stopped with Ctrl+C, sleep) and the Editor (new file, save,
 # the unsaved-changes guard). "|" lines in the log are the shell's output.
@@ -147,7 +147,7 @@ button X
 wait 200
 shot shell-end
 button START
-tap 57 166
+tap 160 166
 """
 SHELL_EXPECT = [
     r"\| BENTO shell, Lua 5\.4\.7",
@@ -167,6 +167,67 @@ SHELL_EXPECT = [
     r"shot guard \(3 windows, top: \*hello\.txt - Editor",
     r"shot shell-view \(3 windows, top: View - readme\.txt",
     r"shot shell-end \(2 windows, top: Shell ",
+    r"launch Exit",
+    r"\d quit$",
+]
+# Step 3: packages, from a local HTTP server standing in for the share (pkg_publish.py writes it), including an old
+# todo already installed with its data (an update must keep the data) and a hostile package whose MANIFEST climbs out.
+PKG = r"""wait 1000
+tap 160 110
+idle
+wait 300
+shot pkg-list
+type pkg install life
+key Enter
+idle
+type life 3
+key Enter
+idle
+shot life
+type pkg update
+key Enter
+idle
+type todo add buy milk
+key Enter
+idle
+type todo
+key Enter
+idle
+type pkg install evil
+key Enter
+idle
+type pkg list
+key Enter
+idle
+shot pkg-after
+type pkg remove life
+key Enter
+idle
+type pkg installed
+key Enter
+idle
+type life
+key Enter
+idle
+shot pkg-end
+button START
+tap 160 166
+"""
+PKG_EXPECT = [
+    r"\| from http://127\.0\.0\.1:8399/\.bento-pkgs$",
+    r"\| life +1\.0 +Conway",
+    r"\| todo +1\.0 +a to-do list.*\[update: 0\.9\]",
+    r"\| +main\.lua +\d+ bytes",
+    r"\| life 1\.0 installed",
+    r"\| generation 3 of 3",
+    r"\| 1 updated",
+    r"\| added #2",
+    r"\| +1\. keep me\n.*\| +2\. buy milk",
+    r"\| bad path in package: \.\./\.\./evil\.txt",
+    r"\| todo +1\.0 +a to-do list[^\n]*\[installed\]",
+    r"\| removed life",
+    r"\| todo +1\.0$",
+    r"\| sdmc:/> life\n[^|]*\| life: no such command",
     r"launch Exit",
     r"\d quit$",
 ]
@@ -204,9 +265,43 @@ def instance():
     (user / "config" / "qt-config.ini").write_text(ini, encoding="utf-8")
     d = user / "sdmc" / "3ds" / "bento"
     d.mkdir(parents=True, exist_ok=True)
+    for left in ("apps", "data", "notes.txt", "hello.txt"):   # each run starts clean (pkg_setup seeds its own)
+        if (d / left).is_dir():
+            shutil.rmtree(d / left)
+        else:
+            (d / left).unlink(missing_ok=True)
     # something to browse and view: a text file with tabs and more lines than a window
     (d / "readme.txt").write_text("BENTO test file\n" + "".join(f"line {i}\tcol\tcol\n" for i in range(2, 61)))
     return d
+
+
+def pkg_setup(d):
+    """A share in a temp folder with the real packages plus a hostile one, served on 127.0.0.1:8399; PULLDOWN's
+    config in the emulator points at it. An old todo (0.9) with data is installed, life and evil are not."""
+    import tempfile
+    share = Path(tempfile.mkdtemp(prefix="bento-share-"))
+    subprocess.run([sys.executable, str(HERE / "tools" / "pkg_publish.py"), "--share", str(share)], check=True)
+    evil = share / ".bento-pkgs" / "evil" / "1.0"
+    evil.mkdir(parents=True)
+    (evil / "main.lua").write_text("print('evil')\n")
+    (evil / "MANIFEST").write_text("main.lua\n../../evil.txt\n")
+    with open(share / ".bento-pkgs" / "index.txt", "a", newline="\n") as f:
+        f.write("evil\t1.0\twrites outside its folder\n")
+    (d.parent / "pulldown").mkdir(exist_ok=True)
+    (d.parent / "pulldown" / "config.ini").write_text("server=http://127.0.0.1:8399\n")
+    (d / "pkg.cfg").unlink(missing_ok=True)
+    apps = d / "apps"
+    if apps.exists():
+        shutil.rmtree(apps)
+    (apps / "todo").mkdir(parents=True)
+    (apps / "todo" / "main.lua").write_text("print('old todo')\n")
+    (apps / "todo" / "VERSION").write_text("0.9\n")
+    (d / "data" / "todo").mkdir(parents=True, exist_ok=True)
+    (d / "data" / "todo" / "todo.txt").write_text("keep me\n")
+    for bad in (d.parent.parent / "evil.txt", d.parent / "evil.txt"):
+        bad.unlink(missing_ok=True)
+    return subprocess.Popen([sys.executable, "-m", "http.server", "8399", "-b", "127.0.0.1", "-d", str(share)],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def shot(pid, path):
@@ -233,7 +328,7 @@ def from_bmp(bmp, png):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("mode", choices=["tour", "shell", "title", "script"])
+    ap.add_argument("mode", choices=["tour", "shell", "pkg", "title", "script"])
     ap.add_argument("--script", help="script mode: an autopilot file to run (no checks)")
     ap.add_argument("--secs", type=int, default=120)
     ap.add_argument("--build", default=str(HERE / "bento.3dsx"))
@@ -243,7 +338,10 @@ def main():
     if a.mode == "title":
         auto.unlink(missing_ok=True)
     else:
-        auto.write_text(Path(a.script).read_text() if a.mode == "script" else TOUR if a.mode == "tour" else SHELL)
+        auto.write_text(Path(a.script).read_text() if a.mode == "script" else {"tour": TOUR, "shell": SHELL, "pkg": PKG}[a.mode])
+    server = None
+    if a.mode == "pkg":
+        server = pkg_setup(d)
     log = d / "log.txt"
     log.unlink(missing_ok=True)
     shots = HERE / "docs" / "screenshots"
@@ -272,6 +370,8 @@ def main():
         pass
     time.sleep(0.5)
     p.kill()
+    if server:
+        server.kill()
     text = log.read_text(errors="replace") if log.exists() else ""
     print(text[-4000:])
     if a.mode in ("title", "script"):
@@ -280,7 +380,12 @@ def main():
         (d / junk).unlink(missing_ok=True)
     if (d / "t").is_dir():
         (d / "t").rmdir()
-    missing = [e for e in (EXPECT if a.mode == "tour" else SHELL_EXPECT) if not re.search(e, text, re.M | re.S)]
+    missing = [e for e in {"tour": EXPECT, "shell": SHELL_EXPECT, "pkg": PKG_EXPECT}[a.mode] if not re.search(e, text, re.M | re.S)]
+    if a.mode == "pkg":
+        sd = d.parent.parent
+        for bad in (sd / "evil.txt", sd / "3ds" / "evil.txt", d / "apps" / "evil.new", d / "apps" / "evil"):
+            if bad.exists():
+                missing.append(f"the hostile package wrote {bad}")
     for e in missing:
         print("MISSING:", e)
     print("PASS" if not missing else "FAIL")
