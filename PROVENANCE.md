@@ -1,0 +1,11 @@
+# Provenance
+
+| File | Source | License | sha256 |
+|---|---|---|---|
+| `data/font5x8.bdf` | X11 misc-fixed `5x8.bdf`, [xorg/font/misc-misc](https://gitlab.freedesktop.org/xorg/font/misc-misc) @ c4e2af05 (Markus Kuhn's ucs-fonts), via gibson-pocket-3ds | public domain ("Public domain font. Share and enjoy.") | 72dbfa5359a1f327ce87b9db6371bdc98c057619605532c0010550ac76b08a35 |
+| `data/font6x10.bdf` | X11 misc-fixed `6x10.bdf`, same repo and commit | public domain | 99abf27fa2ca5a5171cad3df13aed2d4c55e73698cb141981b3e2268c733f64c |
+| `source/font.c`, `source/font.h` | gibson-pocket-3ds (ours), `font_textn` added | MIT | |
+| `source/betaline.h` | shelf-3ds/betaline (ours) | MIT | |
+| `common.mk` | devkitPro's 3DS application template, via gibson-pocket-3ds | devkitPro examples (public domain) | |
+
+Everything else is written for this repo.

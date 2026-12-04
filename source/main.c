@@ -1,0 +1,316 @@
+// BENTO: a small desktop for the 3DS (see bento.h for the shape of it).
+// Buttons: D-pad/A/B = arrows/Enter/Back to the focused window, L/R = previous/next window, circle pad = move it,
+// SELECT = maximize, X = close, Y = keyboard on/off, START = the menu.
+#include <malloc.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <sys/stat.h>
+#include <time.h>
+#include "bento.h"
+#define BETALINE_IMPL
+#include "betaline.h"
+
+enum { P_MENU, P_DESK, P_KEYS, P_COUNT };
+static const char *PANELS[P_COUNT] = { "MENU", "DESK", "KEYS" };
+static int panel = P_MENU, panel_before_menu = P_DESK;
+static C3D_RenderTarget *top, *bot;
+static bool quit_now;
+static FILE *logfile;
+
+static void blog(const char *fmt, ...) {
+	char line[256];
+	va_list ap;
+	va_start(ap, fmt);
+	vsnprintf(line, sizeof line, fmt, ap);
+	va_end(ap);
+	beta_log("%s", line);
+	if (logfile) { fprintf(logfile, "%llu %s\n", (unsigned long long)osGetTime(), line); fflush(logfile); }
+}
+
+static void set_panel(int p) {
+	if (p == P_MENU && panel != P_MENU) panel_before_menu = panel;
+	panel = p;
+}
+
+// ---- MENU: the launcher tiles
+typedef struct { const char *name, *what; } Tile;
+static const Tile TILES[] = {
+	{ "Files", "the SD card" }, { "3DS apps", "sdmc:/3ds" }, { "About", "this console" },
+	{ "Close all", "every window" }, { "Exit", "back to HOME" },
+};
+#define NTILES (int)(sizeof TILES / sizeof *TILES)
+#define TILE_W 100
+#define TILE_H 52
+
+static void tile_pos(int i, int *x, int *y) { *x = 7 + (i % 3) * (TILE_W + 4); *y = 28 + (i / 3) * (TILE_H + 4); }
+
+static void launch(int i) {
+	blog("launch %s", TILES[i].name);
+	switch (i) {
+	case 0: files_open("sdmc:/"); break;
+	case 1: files_open("sdmc:/3ds"); break;
+	case 2: about_open(); break;
+	case 3: while (nwins) wm_close(wins[0]); break;
+	case 4: quit_now = true; return;
+	}
+	if (i != 3) set_panel(panel_before_menu);
+}
+
+// ---- the screens
+static void status_bar(void) {
+	C2D_DrawRectSolid(0, 0, 0.5f, 400, DESK_Y, C_BAR);
+	font_text(&font_small, 4, 2, "BENTO", C_SEL);
+	Win *w = wm_top();
+	if (w) font_textn(&font_small, 40, 2, w->title, C_BARTEXT, 44);
+	time_t t = time(NULL);
+	struct tm *tm = gmtime(&t);   // the 3DS clock is local time already
+	u8 batt = 0, charging = 0;
+	PTMU_GetBatteryLevel(&batt);
+	PTMU_GetBatteryChargeState(&charging);
+	char s[48];
+	snprintf(s, sizeof s, "%02d:%02d", tm->tm_hour, tm->tm_min);
+	font_text(&font_small, 400 - 5 * 5 - 4, 2, s, C_BARTEXT);
+	int x = 400 - 60;   // battery: five cells
+	C2D_DrawRectSolid(x, 3, 0.5f, 22, 7, C_DIM);
+	C2D_DrawRectSolid(x + 22, 5, 0.5f, 2, 3, C_DIM);
+	for (int i = 0; i < 5; i++) C2D_DrawRectSolid(x + 1 + i * 4, 4, 0.5f, 3, 5, i < batt ? (charging ? C_SEL : C_BARTEXT) : C_BAR);
+	x -= 18;   // wifi: three bars
+	int wifi = osGetWifiStrength();
+	for (int i = 0; i < 3; i++) C2D_DrawRectSolid(x + i * 4, 9 - 2 * (i + 1), 0.5f, 3, 2 * (i + 1) + 1, i < wifi ? C_BARTEXT : C_DIM);
+}
+
+static void taskbar(void) {
+	C2D_DrawRectSolid(0, 0, 0.5f, 320, 20, C_BAR);
+	for (int i = 0; i < P_COUNT; i++) {
+		C2D_DrawRectSolid(2 + i * 40, 2, 0.5f, 38, 16, panel == i ? C_SEL : C_TITLE_OFF);
+		font_text(&font_small, 2 + i * 40 + 9, 6, PANELS[i], panel == i ? C_INK : C_WHITE);
+	}
+	int x0 = 124, n = nwins, bw = n ? (320 - x0 - 2) / n : 0;
+	if (bw > 64) bw = 64;
+	for (int i = 0; i < n; i++) {   // one button per window, oldest first
+		Win *w = wins[i];
+		bool f = i == n - 1;
+		C2D_DrawRectSolid(x0 + i * bw, 2, 0.5f, bw - 2, 16, f ? C_TITLE : C_DESK);
+		font_textn(&font_small, x0 + i * bw + 3, 6, w->title, C_WHITE, (bw - 6) / 5);
+	}
+}
+
+static Win *taskbar_wins[MAX_WIN];   // the order at the last draw, so a tap hits what was shown
+
+static void taskbar_tap(int x) {
+	if (x < 122) { int p = x / 40; if (p < P_COUNT) set_panel(p == P_MENU && panel == P_MENU ? panel_before_menu : p); return; }
+	int n = nwins, bw = n ? (320 - 124 - 2) / n : 0;
+	if (bw > 64) bw = 64;
+	int i = bw ? (x - 124) / bw : -1;
+	if (i >= 0 && i < n) wm_focus(taskbar_wins[i]);
+}
+
+static void render(void) {
+	C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
+	C2D_TargetClear(top, C_DESK);
+	C2D_SceneBegin(top);
+	wm_draw();
+	status_bar();
+	C2D_TargetClear(bot, C_DESK);
+	C2D_SceneBegin(bot);
+	memcpy(taskbar_wins, wins, sizeof wins);
+	taskbar();
+	const char *hint = "";
+	if (panel == P_MENU) {
+		for (int i = 0; i < NTILES; i++) {
+			int x, y;
+			tile_pos(i, &x, &y);
+			C2D_DrawRectSolid(x + 2, y + 2, 0.5f, TILE_W, TILE_H, C_SHADOW);
+			C2D_DrawRectSolid(x, y, 0.5f, TILE_W, TILE_H, C_WIN);
+			C2D_DrawRectSolid(x, y, 0.5f, 4, TILE_H, i == 4 ? C_TITLE : C_DIR);
+			font_text(&font_big, x + 10, y + 12, TILES[i].name, C_INK);
+			font_text(&font_small, x + 10, y + 30, TILES[i].what, C_DIM);
+		}
+		hint = "tap to open.  START closes the menu.";
+	} else if (panel == P_DESK) {
+		desk_draw(24);
+		hint = nwins ? "drag to move, corner to resize, double-tap a title" : "no windows. START for the menu.";
+	} else {
+		kbd_draw();
+		hint = "keys go to the focused window.  Y hides.";
+	}
+	C2D_DrawRectSolid(0, 240 - 22, 0.5f, 320, 22, C_BAR);
+	font_text(&font_small, 4, 240 - 20, hint, C_BARTEXT);
+	font_text(&font_small, 4, 240 - 10, "L/R window  \xe2\x97\x8b move  SEL max  X close  Y keys", C_DIM);
+	C3D_FrameEnd(0);
+}
+
+// ---- "shot <name>": both screens out of the framebuffers into BENTO_DIR/shots/<name>.bmp (400x480, top over
+// bottom), from GIBSON POCKET. Rendered twice so both buffers hold the frame.
+static void dump_shot(const char *name) {
+	render();
+	render();
+	gspWaitForVBlank();
+	mkdir(BENTO_DIR "/shots", 0777);
+	char path[160];
+	snprintf(path, sizeof path, BENTO_DIR "/shots/%s.bmp", name);
+	FILE *f = fopen(path, "wb");
+	if (!f) return;
+	const int W = 400, H = 480, row = W * 3;
+	u8 hdr[54] = { 'B', 'M' };
+	u32 size = 54 + row * H;
+	memcpy(hdr + 2, &size, 4);
+	hdr[10] = 54; hdr[14] = 40;
+	memcpy(hdr + 18, &W, 4);
+	int negh = -H;   // top-down rows
+	memcpy(hdr + 22, &negh, 4);
+	hdr[26] = 1; hdr[28] = 24;
+	fwrite(hdr, 1, 54, f);
+	u8 *line = malloc(row);
+	u8 *top_fb = gfxGetFramebuffer(GFX_TOP, GFX_LEFT, NULL, NULL), *bot_fb = gfxGetFramebuffer(GFX_BOTTOM, GFX_LEFT, NULL, NULL);
+	for (int y = 0; y < H; y++) {
+		memset(line, 0, row);
+		bool is_top = y < 240;
+		int sy = is_top ? y : y - 240, w = is_top ? 400 : 320, ox = is_top ? 0 : 40;
+		u8 *fb = is_top ? top_fb : bot_fb;
+		for (int x = 0; x < w; x++) memcpy(line + (ox + x) * 3, fb + (x * 240 + (239 - sy)) * 3, 3);   // 240-tall columns, BGR
+		fwrite(line, 1, row, f);
+	}
+	free(line);
+	fclose(f);
+}
+
+// ---- the autopilot: BENTO_DIR/auto.txt, one command a line, for driving it in Azahar
+//   wait <ms> | button <A|B|X|Y|L|R|START|SELECT|UP|DOWN|LEFT|RIGHT> | tap <x> <y> | drag <x0> <y0> <x1> <y1>
+//   type <text> | key <label> | panel <MENU|DESK|KEYS> | shot <name> | quit
+static char **auto_lines;
+static int auto_n, auto_at;
+static u64 auto_wait_until;
+static u32 auto_down;
+static int drag_f = -1, drag[4];
+static bool auto_tap;
+static int auto_tx, auto_ty;
+
+static void auto_load(void) {
+	FILE *f = fopen(BENTO_DIR "/auto.txt", "r");
+	if (!f) return;
+	char line[256];
+	while (fgets(line, sizeof line, f)) {
+		line[strcspn(line, "\r\n")] = 0;
+		if (!line[0] || line[0] == '#') continue;
+		auto_lines = realloc(auto_lines, sizeof(char *) * (auto_n + 1));
+		auto_lines[auto_n++] = strdup(line);
+	}
+	fclose(f);
+	blog("autopilot %d lines", auto_n);
+}
+
+static u32 button_bit(const char *s) {
+	static const struct { const char *n; u32 k; } B[] = { { "A", KEY_A }, { "B", KEY_B }, { "X", KEY_X }, { "Y", KEY_Y },
+		{ "L", KEY_L }, { "R", KEY_R }, { "START", KEY_START }, { "SELECT", KEY_SELECT }, { "UP", KEY_DUP },
+		{ "DOWN", KEY_DDOWN }, { "LEFT", KEY_DLEFT }, { "RIGHT", KEY_DRIGHT } };
+	for (unsigned i = 0; i < sizeof B / sizeof *B; i++) if (!strcasecmp(s, B[i].n)) return B[i].k;
+	return 0;
+}
+
+static void auto_step(void) {
+	if (auto_at >= auto_n || drag_f >= 0 || osGetTime() < auto_wait_until) return;
+	char *l = auto_lines[auto_at++], cmd[16] = "", arg[200] = "";
+	sscanf(l, "%15s %199[^\n]", cmd, arg);
+	blog("auto: %s", l);
+	if (!strcmp(cmd, "wait")) auto_wait_until = osGetTime() + atoi(arg);
+	else if (!strcmp(cmd, "button")) auto_down |= button_bit(arg);
+	else if (!strcmp(cmd, "tap")) { auto_tap = true; sscanf(arg, "%d %d", &auto_tx, &auto_ty); }
+	else if (!strcmp(cmd, "drag")) { sscanf(arg, "%d %d %d %d", &drag[0], &drag[1], &drag[2], &drag[3]); drag_f = 0; }
+	else if (!strcmp(cmd, "type")) for (char *p = arg; *p; p++) { char c[2] = { *p, 0 }; kbd_press(c); }
+	else if (!strcmp(cmd, "key")) kbd_press(arg);
+	else if (!strcmp(cmd, "panel")) { for (int i = 0; i < P_COUNT; i++) if (!strcasecmp(arg, PANELS[i])) set_panel(i); }
+	else if (!strcmp(cmd, "shot")) {
+		dump_shot(arg);
+		Win *w = wm_top();
+		blog("shot %s (%d windows, top: %s at %d,%d %dx%d)", arg, nwins, w ? w->title : "-", w ? w->x : 0, w ? w->y : 0, w ? w->w : 0, w ? w->h : 0);
+		auto_wait_until = osGetTime() + 300;
+	}
+	else if (!strcmp(cmd, "quit")) quit_now = true;
+}
+
+int main(void) {
+	gfxInitDefault();
+	osSetSpeedupEnable(true);
+	cfguInit();
+	ptmuInit();
+	C3D_Init(C3D_DEFAULT_CMDBUF_SIZE);
+	C2D_Init(8192);
+	C2D_Prepare();
+	C2D_SetTintMode(C2D_TintMult);   // the glyph atlas is white: multiply gives exactly the color
+	top = C2D_CreateScreenTarget(GFX_TOP, GFX_LEFT);
+	bot = C2D_CreateScreenTarget(GFX_BOTTOM, GFX_LEFT);
+	beta_init("bento");
+	mkdir("sdmc:/3ds", 0777);
+	mkdir(BENTO_DIR, 0777);
+	logfile = fopen(BENTO_DIR "/log.txt", "w");
+	font_init();
+	kbd_init();
+	blog("BENTO " BENTO_VER);
+	auto_load();
+	files_open("sdmc:/");
+
+	bool touching = false;
+	while (aptMainLoop() && !quit_now) {
+		hidScanInput();
+		u32 down = hidKeysDown() | auto_down;
+		auto_down = 0;
+		circlePosition cp;
+		hidCircleRead(&cp);
+
+		// touch: the real stylus, or the autopilot's tap (one frame) and drag (15 frames)
+		bool t_down = false, t_held = false;
+		int tx = 0, ty = 0;
+		if (hidKeysHeld() & KEY_TOUCH) {
+			touchPosition t;
+			hidTouchRead(&t);
+			tx = t.px; ty = t.py; t_held = true; t_down = !touching;
+		} else if (auto_tap) { tx = auto_tx; ty = auto_ty; t_held = t_down = true; auto_tap = false; }
+		else if (drag_f >= 0) {
+			float a = drag_f / 15.0f;
+			tx = drag[0] + (drag[2] - drag[0]) * a; ty = drag[1] + (drag[3] - drag[1]) * a;
+			t_held = true; t_down = drag_f == 0;
+			if (++drag_f > 15) drag_f = -1;
+		}
+		if (t_held) {
+			if (t_down && ty < 20) taskbar_tap(tx);
+			else if (panel == P_DESK && (t_down || touching)) desk_touch(t_down, tx, ty);
+			else if (panel == P_MENU && t_down)
+				for (int i = 0; i < NTILES; i++) {
+					int x, y;
+					tile_pos(i, &x, &y);
+					if (tx >= x && tx < x + TILE_W && ty >= y && ty < y + TILE_H) launch(i);
+				}
+			else if (panel == P_KEYS && t_down) kbd_touch(tx, ty);
+		}
+		touching = t_held;
+
+		static const struct { u32 key; int k; } BTN[] = { { KEY_DUP, K_UP }, { KEY_DDOWN, K_DOWN }, { KEY_DLEFT, K_LEFT },
+			{ KEY_DRIGHT, K_RIGHT }, { KEY_A, K_ENTER }, { KEY_B, K_BACK } };
+		for (unsigned i = 0; i < sizeof BTN / sizeof *BTN; i++) if (down & BTN[i].key) wm_key(BTN[i].k);
+		if (down & KEY_L) wm_cycle(-1);
+		if (down & KEY_R) wm_cycle(1);
+		if (down & KEY_X) wm_close(wm_top());
+		if (down & KEY_SELECT) wm_toggle_max(wm_top());
+		if (down & KEY_Y) set_panel(panel == P_KEYS ? P_DESK : P_KEYS);
+		if (down & KEY_START) set_panel(panel == P_MENU ? panel_before_menu : P_MENU);
+		if (abs(cp.dx) > 20 || abs(cp.dy) > 20) wm_move(wm_top(), cp.dx / 30, -cp.dy / 30);   // ponytail: fixed speed curve; tune on hardware
+
+		auto_step();
+		render();
+		beta_frame();
+	}
+	blog("quit");
+	beta_close();
+	if (logfile) fclose(logfile);
+	while (nwins) wm_close(wins[0]);
+	C2D_Fini();
+	C3D_Fini();
+	ptmuExit();
+	cfguExit();
+	gfxExit();
+	return 0;
+}

@@ -1,0 +1,181 @@
+"""Drive BENTO in Azahar through its autopilot and keep the proof (after gibson-pocket-3ds/tools/azahar_run.py).
+
+    python tools/azahar_run.py tour        every step-1 feature, screenshots in docs/screenshots/
+    python tools/azahar_run.py title       just boot it and grab the window
+
+Writes auto.txt into sdmc:/3ds/bento in a portable Azahar copy (F:/tools/azahar/bento-0), seeds a few files to
+browse, starts the .3dsx, turns each "shot <name>" in the app's log.txt into docs/screenshots/<name>.png, then checks
+the log against the tour's expectations. Exits 1 on a failure.
+"""
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent.parent
+AZ = Path("F:/tools/azahar/azahar-windows-msvc-2126.2")
+INST = Path("F:/tools/azahar/bento-0")
+
+# Windows cascade from (8,18) in steps of (16,12). DESK draws the top screen at 0.8 from y=24 on the bottom screen.
+TOUR = r"""wait 1500
+shot boot
+tap 160 54
+wait 400
+shot apps
+type bento
+button A
+wait 300
+type rea
+button A
+wait 400
+shot viewer
+button DOWN
+button DOWN
+button SELECT
+wait 200
+shot maximized
+button SELECT
+drag 60 52 100 90
+wait 300
+shot moved
+drag 306 224 266 194
+wait 300
+shot resized
+button L
+wait 200
+shot cycled
+button B
+wait 300
+shot up
+button X
+wait 200
+button START
+tap 265 54
+wait 300
+shot about
+button L
+button Y
+tap 300 100
+wait 200
+shot keys
+button START
+tap 160 110
+"""
+EXPECT = [
+    r"shot boot \(1 windows, top: Files - sdmc:/",
+    r"launch 3DS apps",
+    r"shot apps \(2 windows, top: Files - 3ds ",
+    r"shot viewer \(3 windows, top: View - readme\.txt at 40,42 300x180\)",
+    r"shot maximized \(3 windows, top: View - readme\.txt at 0,12 400x228\)",
+    r"shot moved \(3 windows, top: View - readme\.txt at (8[8-9]|9[0-2]),(8[6-9]|9[0-2]) 300x180\)",
+    r"shot resized \(3 windows, top: View - readme\.txt at \d+,\d+ 25[0-2]x14[2-5]\)",
+    r"shot cycled \(3 windows, top: Files - bento ",
+    r"shot up \(3 windows, top: Files - 3ds ",
+    r"shot about \(3 windows, top: About BENTO",
+    r"shot keys \(3 windows, top: Files - 3ds ",   # the Enter key, tapped
+    r"launch Exit",
+    r"\d quit$",
+]
+
+
+def instance():
+    if not (INST / "azahar.exe").exists():
+        shutil.copytree(AZ, INST, ignore=shutil.ignore_patterns("*.zip"))
+    user = INST / "user"
+    (user / "config").mkdir(parents=True, exist_ok=True)
+    src = Path(os.environ["APPDATA"]) / "Azahar"
+    for sub in ["sysdata", "nand"]:
+        if (src / sub).exists() and not (user / sub).exists():
+            shutil.copytree(src / sub, user / sub)
+    ini = (src / "config" / "qt-config.ini").read_text(encoding="utf-8")
+    ini = ini.replace("use_gdbstub=true", "use_gdbstub=false").replace("confirmClose=true", "confirmClose=false")
+    if os.environ.get("AZAHAR_API"):   # 2 = Vulkan, for when the desktop has no OpenGL (a locked or remote session)
+        ini = ini.replace("graphics_api\\default=true", "graphics_api\\default=false")
+        ini = re.sub(r"(?m)^graphics_api=\d+", "graphics_api=" + os.environ["AZAHAR_API"], ini)
+    (user / "config" / "qt-config.ini").write_text(ini, encoding="utf-8")
+    d = user / "sdmc" / "3ds" / "bento"
+    d.mkdir(parents=True, exist_ok=True)
+    # something to browse and view: a text file with tabs and more lines than a window
+    (d / "readme.txt").write_text("BENTO test file\n" + "".join(f"line {i}\tcol\tcol\n" for i in range(2, 61)))
+    return d
+
+
+def shot(pid, path):
+    h = subprocess.run(["powershell", "-NoProfile", "-c", f"(Get-Process -Id {pid}).MainWindowHandle"],
+                       capture_output=True, text=True).stdout.strip()
+    r = subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "gdigrab", "-draw_mouse", "0", "-i", f"hwnd={int(h):#x}",
+                        "-frames:v", "1", str(path)], capture_output=True, text=True)
+    return r.returncode == 0
+
+
+def from_bmp(bmp, png):
+    """The app's own framebuffer dump (main.c dump_shot), as a PNG."""
+    for _ in range(20):
+        if bmp.exists() and bmp.stat().st_size >= 54 + 400 * 3 * 480:
+            break
+        time.sleep(0.1)
+    else:
+        return False
+    from PIL import Image
+    Image.open(bmp).convert("RGB").save(png, optimize=True)
+    bmp.unlink()
+    return True
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("mode", choices=["tour", "title"])
+    ap.add_argument("--secs", type=int, default=120)
+    ap.add_argument("--build", default=str(HERE / "bento.3dsx"))
+    a = ap.parse_args()
+    d = instance()
+    auto = d / "auto.txt"
+    if a.mode == "title":
+        auto.unlink(missing_ok=True)
+    else:
+        auto.write_text(TOUR)
+    log = d / "log.txt"
+    log.unlink(missing_ok=True)
+    shots = HERE / "docs" / "screenshots"
+    shots.mkdir(parents=True, exist_ok=True)
+    p = subprocess.Popen([str(INST / "azahar.exe"), a.build], cwd=str(INST))
+    t0, pos, seen = time.time(), 0, set()
+    try:
+        while time.time() - t0 < a.secs and p.poll() is None:
+            time.sleep(0.05)
+            if not log.exists():
+                continue
+            if a.mode == "title" and time.time() - t0 > 8:
+                print("shot title", "ok" if shot(p.pid, shots / "title.png") else "FAILED")
+                break
+            text = log.read_text(errors="replace")
+            new, pos = text[pos:], len(text)
+            for line in new.splitlines():
+                m = re.search(r"\bshot (\S+) \(", line)
+                if m and m.group(1) not in seen:
+                    seen.add(m.group(1))
+                    ok = from_bmp(d / "shots" / f"{m.group(1)}.bmp", shots / f"{m.group(1)}.png")
+                    print("shot", m.group(1), "ok" if ok else "FAILED", flush=True)
+                if re.search(r"\d quit$", line):
+                    raise StopIteration
+    except StopIteration:
+        pass
+    time.sleep(0.5)
+    p.kill()
+    text = log.read_text(errors="replace") if log.exists() else ""
+    print(text[-4000:])
+    if a.mode == "title":
+        return 0
+    missing = [e for e in EXPECT if not re.search(e, text, re.M)]
+    for e in missing:
+        print("MISSING:", e)
+    print("PASS" if not missing else "FAIL")
+    return 1 if missing else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

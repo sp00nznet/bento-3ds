@@ -1,0 +1,77 @@
+// BENTO: a small desktop for the 3DS. Windows live on the top screen; the bottom screen is the taskbar plus
+// one of MENU (launcher), DESK (the desktop in miniature: tap to focus, drag to move, drag a corner to resize)
+// or KEYS (touch keyboard). Keys from buttons and the keyboard go to the focused window's app.
+#pragma once
+#include <3ds.h>
+#include <citro2d.h>
+#include <stdbool.h>
+#include "font.h"
+
+#define BENTO_VER "0.1.0"
+#define BENTO_DIR "sdmc:/3ds/bento"
+
+#define C_DESK      C2D_Color32(0x30, 0x3a, 0x40, 0xff)
+#define C_DESK2     C2D_Color32(0x3a, 0x46, 0x4d, 0xff)
+#define C_BAR       C2D_Color32(0x16, 0x1c, 0x20, 0xff)
+#define C_BARTEXT   C2D_Color32(0xd8, 0xdc, 0xd0, 0xff)
+#define C_WIN       C2D_Color32(0xec, 0xe8, 0xdc, 0xff)
+#define C_INK       C2D_Color32(0x1e, 0x22, 0x24, 0xff)
+#define C_DIM       C2D_Color32(0x86, 0x8c, 0x84, 0xff)
+#define C_TITLE     C2D_Color32(0xc8, 0x55, 0x3d, 0xff)
+#define C_TITLE_OFF C2D_Color32(0x6b, 0x77, 0x7d, 0xff)
+#define C_SEL       C2D_Color32(0xf2, 0xb1, 0x34, 0xff)
+#define C_DIR       C2D_Color32(0x2a, 0x5d, 0x8f, 0xff)
+#define C_SHADOW    C2D_Color32(0x0c, 0x10, 0x12, 0x90)
+#define C_WHITE     C2D_Color32(0xff, 0xff, 0xff, 0xff)
+
+// keys sent to a window: printable ASCII, or one of these
+enum { K_UP = 0x100, K_DOWN, K_LEFT, K_RIGHT, K_ENTER, K_BACK, K_ESC, K_TAB };
+
+typedef struct Win Win;
+typedef struct {
+	void (*draw)(Win *w);       // the client area, through wtext/wbar
+	void (*key)(Win *w, int k);
+	void (*close)(Win *w);      // free w->st
+} App;
+struct Win {
+	int x, y, w, h;             // outer rect on the top screen
+	char title[48];
+	const App *app;
+	void *st;
+	bool max;
+	int rx, ry, rw, rh;         // the rect to restore from maximized
+};
+
+// wm.c
+#define MAX_WIN 12
+#define DESK_Y 12               // the status bar is above
+extern Win *wins[MAX_WIN];      // back to front: the last is focused
+extern int nwins;
+Win *wm_open(const App *app, void *st, const char *title, int w, int h);
+void wm_close(Win *w);
+void wm_focus(Win *w);
+Win *wm_top(void);
+void wm_cycle(int dir);
+void wm_move(Win *w, int dx, int dy);
+void wm_resize(Win *w, int dw, int dh);
+void wm_toggle_max(Win *w);
+void wm_key(int k);
+void wm_draw(void);
+int wcols(Win *w), wrows(Win *w);
+void wtext(Win *w, int col, int row, const char *s, u32 c);
+void wbar(Win *w, int row, u32 c);
+void wm_title(Win *w, const char *fmt, ...);
+// the DESK panel on the bottom screen
+void desk_draw(int y0);
+void desk_touch(bool down, int x, int y);
+
+// kbd.c
+void kbd_init(void);
+void kbd_draw(void);
+void kbd_touch(int x, int y);
+bool kbd_press(const char *label);   // as a tap: "a", "A", "Enter", "Bksp", "Up"...
+
+// apps.c
+void files_open(const char *path);
+void viewer_open(const char *path);
+void about_open(void);
