@@ -55,7 +55,7 @@ shot up
 button X
 wait 200
 button START
-tap 265 110
+tap 57 166
 wait 300
 shot about
 button L
@@ -64,7 +64,7 @@ tap 300 100
 wait 200
 shot keys
 button START
-tap 160 166
+tap 265 166
 """
 # Step 2: the Shell (file commands, Lua, a runaway loop stopped with Ctrl+C, sleep) and the Editor (new file, save,
 # the unsaved-changes guard). "|" lines in the log are the shell's output.
@@ -147,7 +147,7 @@ button X
 wait 200
 shot shell-end
 button START
-tap 160 166
+tap 265 166
 """
 SHELL_EXPECT = [
     r"\| BENTO shell, Lua 5\.4\.7",
@@ -173,7 +173,7 @@ SHELL_EXPECT = [
 # Step 3: packages, from a local HTTP server standing in for the share (pkg_publish.py writes it), including an old
 # todo already installed with its data (an update must keep the data) and a hostile package whose MANIFEST climbs out.
 PKG = r"""wait 1000
-tap 160 110
+tap 265 110
 idle
 wait 300
 shot pkg-list
@@ -211,7 +211,7 @@ key Enter
 idle
 shot pkg-end
 button START
-tap 160 166
+tap 265 166
 """
 # Step 4: apps with windows over TCP (gopher, irc against tools/fake_servers.py) and launching a .3dsx, which must
 # be refused cleanly here (Azahar has no Luma loader) from the shell and, after the confirm, from Files.
@@ -265,8 +265,19 @@ shot launch-armed
 button A
 wait 300
 shot launch-refused
+button X
 button START
-tap 160 166
+tap 160 110
+wait 500
+shot apps-list
+button DOWN
+button DOWN
+button A
+idle
+wait 300
+shot apps-started
+button START
+tap 265 166
 """
 NET_EXPECT = [
     r"\+ TXT About this hole",
@@ -285,6 +296,9 @@ NET_EXPECT = [
     r"\| launching needs Luma3DS's homebrew loader",
     r"launch refused: launching needs.*launch refused: launching needs",
     r"shot launch-refused \(3 windows, top: Files - bento ",
+    r"shot apps-list \(3 windows, top: Apps ",
+    r"\| nothing to do",
+    r"shot apps-started \(3 windows, top: Shell ",
     r"launch Exit",
     r"\d quit$",
 ]
@@ -356,7 +370,7 @@ def instance():
 def net_setup(d):
     """gopher and irc installed straight from pkgs/, a fake .3dsx to launch, and the fake servers running."""
     import tempfile
-    for name in ("gopher", "irc"):
+    for name in ("gopher", "irc", "todo"):
         dst = d / "apps" / name
         shutil.copytree(HERE / "pkgs" / name, dst, ignore=shutil.ignore_patterns("PKG"))
         (dst / "VERSION").write_text("test\n")

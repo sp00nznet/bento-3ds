@@ -141,6 +141,7 @@ local function install(e)
     print(('  %-24s %7d bytes'):format(f, #data))
   end
   local v = try(io.open(tmp .. '/VERSION', 'w')) v:write(e.ver, '\n') v:close()
+  v = try(io.open(tmp .. '/ABOUT', 'w')) v:write(e.about, '\n') v:close()
   rmtree(dst)   -- the old copy goes only once the new one is complete
   try(os.rename(tmp, dst))
   print(e.name .. ' ' .. e.ver .. ' installed. Type ' .. e.name .. ' to run it.')
@@ -190,6 +191,29 @@ function pkg(cmd, name)
   end
 end
 
+function start(...) B.start(table.concat({ ... }, ' ')) end   -- run a line in the background (start irc)
+
+-- the Apps tile: installed packages in a window; A starts one (in the background) and closes this
+function apps()
+  local w = B.window('Apps', 260, 160)
+  local list = local_apps()
+  for _, n in ipairs(list) do
+    local f, about = io.open(APPS .. '/' .. n .. '/ABOUT'), ''
+    if f then about = f:read('l') or '' f:close() end
+    w:add(('%-9s %s'):format(n, about), 'link')
+  end
+  if #list == 0 then w:add('No packages yet. Packages in the menu finds some.', 'dim') w:status('X closes') end
+  if #list > 0 then w:select(1) w:status('A starts it   B closes') end
+  while true do
+    local k = w:wait()
+    if k == nil or k == 'back' then w:close() return end
+    local i = w:select()
+    if k == 'up' and i > 1 then w:select(i - 1)
+    elseif k == 'down' and i < #list then w:select(i + 1)
+    elseif k == 'enter' and list[i] then B.start(list[i]) w:close() return end
+  end
+end
+
 function B.app(name, ...)   -- run an installed package: APP holds its folders, arg its words
   local dir = APPS .. '/' .. name
   APP = { name = name, dir = dir, data = DATA .. '/' .. name }
@@ -206,6 +230,6 @@ end
 
 function help() print([[
 files:  ls [dir]  cd [dir]  pwd  cat f  cp a b  mv a b  rm f  mkdir d  rmdir d
-apps:   edit f  view f  files [dir]  run f.lua  launch f.3dsx  pkg  (packages run by name)
+apps:   edit f  view f  files [dir]  run f.lua  launch f.3dsx  pkg  apps  start app  (packages run by name)
 shell:  clear  help  sleep(ms)   Up/Down history, Ctrl+C stops, Ctrl+U/D scroll
 Anything else is Lua 5.4: 2^10, os.date(), for i=1,3 do print(i) end]]) end

@@ -96,11 +96,15 @@ static int l_isdir(lua_State *L) { struct stat st; lua_pushboolean(L, !stat(luaL
 static int l_edit(lua_State *L) { editor_open(luaL_checkstring(L, 1)); return 0; }
 static int l_view(lua_State *L) { viewer_open(luaL_checkstring(L, 1)); return 0; }
 static int l_files(lua_State *L) { files_open(luaL_checkstring(L, 1)); return 0; }
-static int l_cols(lua_State *L) { lua_pushinteger(L, wcols(SH(L)->win)); return 1; }
+static int l_cols(lua_State *L) { lua_pushinteger(L, SH(L)->win ? wcols(SH(L)->win) : 56); return 1; }
 static int l_clear(lua_State *L) { Sh *s = SH(L); while (s->nout) free(s->out[--s->nout]); return 0; }
 static int l_launch(lua_State *L) {
 	char err[96];
 	if (!ui_launch(luaL_checkstring(L, 1), err, sizeof err)) { lua_pushstring(L, err); return lua_error(L); }   // no position: it's for people
+	return 0;
+}
+static int l_start(lua_State *L) {
+	if (!shell_start(luaL_checkstring(L, 1))) return luaL_error(L, "too many things running");
 	return 0;
 }
 static int l_sleep(lua_State *L) { SH(L)->wake = osGetTime() + luaL_checkinteger(L, 1); return lua_yield(L, 0); }
@@ -145,10 +149,10 @@ static int l_get(lua_State *L) {
 
 static const luaL_Reg BENTO_LIB[] = { { "get", l_get }, { "dir", l_dir }, { "cwd", l_cwd }, { "chdir", l_chdir }, { "mkdir", l_mkdir },
 	{ "rmdir", l_rmdir }, { "isdir", l_isdir }, { "edit", l_edit }, { "view", l_view }, { "files", l_files },
-	{ "cols", l_cols }, { "launch", l_launch }, { "clear", l_clear }, { "sleep", l_sleep }, { NULL, NULL } };
+	{ "cols", l_cols }, { "launch", l_launch }, { "start", l_start }, { "clear", l_clear }, { "sleep", l_sleep }, { NULL, NULL } };
 
 static const char *CMDS[] = { "ls", "cd", "pwd", "cat", "cp", "mv", "rm", "mkdir", "rmdir", "edit", "view", "files",
-	"run", "clear", "help", "pkg", "launch", NULL };
+	"run", "clear", "help", "pkg", "launch", "start", "apps", NULL };
 
 // "cp a.txt b" -> cp("a.txt","b"), when the first word is a command and the line doesn't look like Lua
 static bool as_command(const char *line, luaL_Buffer *b) {
@@ -233,17 +237,16 @@ static void run_line(Sh *s, const char *line) {
 	s->wake = 0;
 }
 
-static void sh_tick(Win *w) {
-	Sh *s = w->st;
-	if (!s->co) return;
+static bool sh_step(Sh *s) {   // runs a slice of the line; true when it has finished
+	if (!s->co) return true;
 	u64 now = osGetTime();
-	if (s->stop && now < s->wake) { sh_print(s, "interrupted"); finish(s); return; }   // asleep: no hook will run
-	if (now < s->wake) return;
+	if (s->stop && now < s->wake) { sh_print(s, "interrupted"); finish(s); return true; }   // asleep: no hook will run
+	if (now < s->wake) return false;
 	slice_end = now + 8;   // ponytail: 8 ms a frame for each running shell; a busy script makes the desktop ~half speed
 	chdir(s->cwd);
 	int nres = 0, st = lua_resume(s->co, s->L, 0, &nres);
 	getcwd(s->cwd, sizeof s->cwd);
-	if (st == LUA_YIELD) { lua_pop(s->co, nres); return; }
+	if (st == LUA_YIELD) { lua_pop(s->co, nres); return false; }
 	if (st == LUA_OK && nres) {
 		luaL_Buffer b;
 		luaL_buffinit(s->co, &b);
@@ -258,7 +261,10 @@ static void sh_tick(Win *w) {
 		sh_print(s, lua_isstring(s->co, -1) ? lua_tostring(s->co, -1) : "error");
 	}
 	finish(s);
+	return true;
 }
+
+static void sh_tick(Win *w) { sh_step(w->st); }
 
 static void prompt(Sh *s, char *o, size_t n) {
 	size_t l = strlen(s->cwd);
@@ -350,7 +356,7 @@ static void sh_close(Win *w) {
 
 static const App SHELL = { sh_draw, sh_key, sh_close, NULL, sh_tick };
 
-void shell_open(const char *cmd) {
+static Sh *sh_new(void) {
 	Sh *s = calloc(1, sizeof *s);
 	s->L = luaL_newstate();
 	SH(s->L) = s;   // threads copy the main state's extra space
@@ -373,12 +379,46 @@ void shell_open(const char *cmd) {
 	lua_settop(s->L, 0);
 	chdir("sdmc:/");   // launched without a path (Azahar), the cwd is a bare "/"
 	if (!getcwd(s->cwd, sizeof s->cwd)) strcpy(s->cwd, "sdmc:/");
+	return s;
+}
+
+static void type_line(Sh *s, const char *cmd) {   // as if typed and Enter pressed
+	snprintf(s->line, sizeof s->line, "%s", cmd);
+	s->len = s->cur = strlen(s->line);
+	sh_key(s->win, K_ENTER);
+}
+
+void shell_open(const char *cmd) {
+	Sh *s = sh_new();
 	sh_print(s, "BENTO shell, " LUA_RELEASE ". Type help.");
 	s->win = wm_open(&SHELL, s, "Shell", 300, 180);
 	ui_want_keys();
-	if (cmd) {   // as if typed
-		snprintf(s->line, sizeof s->line, "%s", cmd);
-		s->len = s->cur = strlen(s->line);
-		sh_key(s->win, K_ENTER);
+	if (cmd) type_line(s, cmd);
+}
+
+// ---- background tasks: a shell with no window (start, the Apps tile). One that prints anything, or fails, gets a
+// Shell window when it ends, showing what it said; a quiet one just goes.
+#define MAX_BG 8
+static Sh *bg[MAX_BG];
+static int nbg;
+
+bool shell_start(const char *cmd) {
+	if (nbg == MAX_BG) return false;
+	Sh *s = sh_new();
+	run_line(s, cmd);   // no window to type into: straight in, no echo, so only the task's own output counts
+	bg[nbg++] = s;
+	return true;
+}
+
+void shell_tick_bg(void) {
+	for (int i = 0; i < nbg; i++) {
+		Sh *s = bg[i];
+		if (!sh_step(s)) continue;
+		memmove(bg + i, bg + i + 1, sizeof(Sh *) * (--nbg - i));
+		i--;
+		if (s->nout) { s->win = wm_open(&SHELL, s, "Shell", 300, 180); continue; }   // adopted: it said something
+		lua_close(s->L);
+		for (int k = 0; k < s->nhist; k++) free(s->hist[k]);
+		free(s);
 	}
 }

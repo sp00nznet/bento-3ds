@@ -84,6 +84,8 @@ bool is_text(const char *path, long max);   // readable, no NUL in its first KB,
 // shell.c, editor.c
 extern int shells_busy;                     // lines running right now, across every shell
 void shell_open(const char *cmd);          // cmd: a first line to run, or NULL
+bool shell_start(const char *cmd);         // the same line with no window: a background task
+void shell_tick_bg(void);                  // once a frame, from main
 void editor_open(const char *path);         // a text file, new or not; anything else goes to the Viewer
 
 // bentolib.c, shell.c (Lua side)

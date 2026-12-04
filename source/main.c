@@ -41,8 +41,8 @@ static void set_panel(int p) {
 typedef struct { const char *name, *what; } Tile;
 static const Tile TILES[] = {
 	{ "Files", "the SD card" }, { "3DS apps", "sdmc:/3ds" }, { "Shell", "Lua and files" },
-	{ "Notes", "a scratch file" }, { "Packages", "from the share" }, { "About", "this console" },
-	{ "Close all", "every window" }, { "Exit", "back to HOME" },
+	{ "Notes", "a scratch file" }, { "Apps", "installed packages" }, { "Packages", "from the share" },
+	{ "About", "this console" }, { "Close all", "every window" }, { "Exit", "back to HOME" },
 };
 #define NTILES (int)(sizeof TILES / sizeof *TILES)
 #define TILE_W 100
@@ -57,11 +57,12 @@ static void launch(int i) {
 	case 1: files_open("sdmc:/3ds"); break;
 	case 2: shell_open(NULL); return;                  // these three bring up the keyboard
 	case 3: editor_open(BENTO_DIR "/notes.txt"); return;
-	case 4: shell_open("pkg"); return;
-	case 5: about_open(); break;
-	case 6: case 7:   // unsaved work stays open (its window says so); Exit goes only when everything closed
+	case 4: shell_start("apps()"); break;
+	case 5: shell_open("pkg"); return;
+	case 6: about_open(); break;
+	case 7: case 8:   // unsaved work stays open (its window says so); Exit goes only when everything closed
 		for (int w = nwins - 1; w >= 0; w--) if (w < nwins) wm_try_close(wins[w]);
-		if (i == 7 && !nwins) quit_now = true;
+		if (i == 8 && !nwins) quit_now = true;
 		if (nwins) set_panel(P_DESK);
 		return;
 	}
@@ -177,7 +178,7 @@ static void render(void) {
 			tile_pos(i, &x, &y);
 			C2D_DrawRectSolid(x + 2, y + 2, 0.5f, TILE_W, TILE_H, C_SHADOW);
 			C2D_DrawRectSolid(x, y, 0.5f, TILE_W, TILE_H, C_WIN);
-			C2D_DrawRectSolid(x, y, 0.5f, 4, TILE_H, i == 7 ? C_TITLE : C_DIR);
+			C2D_DrawRectSolid(x, y, 0.5f, 4, TILE_H, i == 8 ? C_TITLE : C_DIR);
 			font_text(&font_big, x + 10, y + 12, TILES[i].name, C_INK);
 			font_text(&font_small, x + 10, y + 30, TILES[i].what, C_DIM);
 		}
@@ -366,6 +367,7 @@ int main(void) {
 
 		auto_step();
 		wm_tick();
+		shell_tick_bg();
 		if (launch_path[0]) { aptSetChainloaderToSelf(); break; }   // ponytail: untested until hardware (no hb:ldr in Azahar)
 		render();
 		beta_frame();
