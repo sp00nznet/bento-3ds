@@ -4,7 +4,7 @@ A small desktop for the 3DS, in the spirit of Damn Small Linux: one homebrew app
 with its own windows, taskbar, launcher and apps. It runs on top of the 3DS system software, so Wi-Fi, sound,
 the GPU and sleep keep working.
 
-![tour](docs/screenshots/resized.png)
+![gopher](docs/screenshots/floodgap.png)
 
 - **Top screen:** the desktop. Windows can overlap; the status bar shows the focused window, Wi-Fi, battery and the clock.
 - **Bottom screen:** the taskbar (MENU / DESK / KEYS, then one button per window), and below it one of:
