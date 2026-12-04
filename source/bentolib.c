@@ -82,10 +82,18 @@ static void lw_key(Win *win, int k) {
 	}
 }
 
-static int rows_of(const char *s, int cols) { int n = strlen(s); return n ? (n + cols - 1) / cols : 1; }
+static const char *u8skip(const char *s, int n) {   // n characters on (UTF-8)
+	while (*s && n > 0) { s++; while ((*s & 0xC0) == 0x80) s++; n--; }
+	return s;
+}
+static int rows_of(const char *s, int cols) {
+	int n = 0;
+	for (; *s; s++) n += (*s & 0xC0) != 0x80;
+	return n ? (n + cols - 1) / cols : 1;
+}
 
 static void canvas_draw(Win *win, LW *w) {
-	int vw = win->w - 2, vh = w->status[0] ? 1 + (wrows(win) - 1) * 10 : win->h - 14;   // what fits above the status line
+	int vw = win->w - 2, vh = w->status[0] ? 1 + (wrows(win) - 1) * wch(win) : win->h - 14;   // what fits above the status line
 	if (vw > w->cw) vw = w->cw;
 	if (vh > w->ch) vh = w->ch;
 	if (vw <= 0 || vh <= 0) return;
@@ -115,13 +123,13 @@ static void lw_draw(Win *win) {
 		int r = rows - 1 - (w->status[0] ? 1 : 0);
 		wtext(win, 0, r, in + off, C_INK);
 		if (win == wm_top() && osGetTime() / 500 % 2 == 0)
-			C2D_DrawRectSolid(win->x + 3 + (pl + w->cur - off) * 5, win->y + 12 + 2 + r * 10 - 1, 0.5f, 1, 10, C_TITLE);
+			C2D_DrawRectSolid(win->x + 3 + (pl + w->cur - off) * wcw(win), win->y + 12 + 2 + r * wch(win) - 1, 0.5f, 1, wch(win), C_TITLE);
 	}
 	if (w->follow) {   // from the newest line up
 		int row = bottom;
 		for (int i = w->n - 1; i >= 0 && row > 0; i--) {
 			int lr = rows_of(w->ln[i].s, cols);
-			for (int r = lr - 1; r >= 0 && row > 0; r--) wtext(win, 0, --row, w->ln[i].s + r * cols, w->ln[i].c);
+			for (int r = lr - 1; r >= 0 && row > 0; r--) wtext(win, 0, --row, u8skip(w->ln[i].s, r * cols), w->ln[i].c);
 		}
 		return;
 	}
@@ -139,7 +147,7 @@ static void lw_draw(Win *win) {
 		int lr = rows_of(w->ln[i].s, cols);
 		for (int r = 0; r < lr && row < bottom; r++, row++) {
 			if (i == w->sel) wbar(win, row, C_SEL);
-			wtext(win, 0, row, w->ln[i].s + r * cols, i == w->sel ? C_INK : w->ln[i].c);
+			wtext(win, 0, row, u8skip(w->ln[i].s, r * cols), i == w->sel ? C_INK : w->ln[i].c);
 		}
 	}
 }
@@ -218,6 +226,12 @@ static int w_clear(lua_State *L) {
 static int w_count(lua_State *L) { CHECK_W(L); lua_pushinteger(L, w->n); return 1; }
 static int w_isopen(lua_State *L) { CHECK_W(L); lua_pushboolean(L, w->open); return 1; }
 static int w_follow(lua_State *L) { CHECK_W(L); w->follow = lua_toboolean(L, 2); return 0; }
+// w:font('big' | 'small'): the 6x10 font (cells 6x12) for reading, or the usual 5x8
+static int w_font(lua_State *L) {
+	CHECK_W(L);
+	if (w->open) w->win->big = !strcmp(luaL_checkstring(L, 2), "big");
+	return 0;
+}
 static int w_cols(lua_State *L) { CHECK_W(L); lua_pushinteger(L, w->open ? wcols(w->win) : 40); return 1; }
 static int w_rows(lua_State *L) { CHECK_W(L); lua_pushinteger(L, w->open ? wrows(w->win) : 10); return 1; }
 
@@ -404,7 +418,7 @@ static int l_vncauth(lua_State *L) {
 static const luaL_Reg WIN_METHODS[] = { { "add", w_add }, { "set", w_set }, { "clear", w_clear }, { "count", w_count },
 	{ "isopen", w_isopen }, { "follow", w_follow }, { "cols", w_cols }, { "rows", w_rows }, { "select", w_select },
 	{ "top", w_top }, { "title", w_title }, { "status", w_status }, { "prompt", w_prompt }, { "wait", w_wait },
-	{ "close", w_close }, { "canvas", w_canvas }, { "blit", w_blit }, { "fill", w_fill }, { "pointer", w_pointer }, { "book", w_book },
+	{ "close", w_close }, { "canvas", w_canvas }, { "blit", w_blit }, { "fill", w_fill }, { "pointer", w_pointer }, { "book", w_book }, { "font", w_font },
 	{ NULL, NULL } };
 
 // ---------------------------------------------------------------- TCP and TLS

@@ -7,7 +7,7 @@
 #include <stdbool.h>
 #include "font.h"
 
-#define BENTO_VER "0.6.1"
+#define BENTO_VER "0.7.0"
 #define BENTO_DIR "sdmc:/3ds/bento"
 
 #define C_DESK      C2D_Color32(0x30, 0x3a, 0x40, 0xff)
@@ -43,6 +43,7 @@ struct Win {
 	bool max;
 	int rx, ry, rw, rh;         // the rect to restore from maximized
 	int book;                   // 1, 2: a page held like a book (wm_book)
+	bool big;                   // client text in the 6x10 font (cells 6x12)
 };
 
 // wm.c
@@ -64,7 +65,7 @@ void wm_book(Win *w, int mode);   // 0: a window; 1/2: the whole top screen as a
 void wm_key(int k);
 void wm_tick(void);
 void wm_draw(void);
-int wcols(Win *w), wrows(Win *w);
+int wcols(Win *w), wrows(Win *w), wcw(Win *w), wch(Win *w);   // the text grid, and its cell in pixels
 void wtext(Win *w, int col, int row, const char *s, u32 c);
 void wbar(Win *w, int row, u32 c);
 void wm_title(Win *w, const char *fmt, ...);

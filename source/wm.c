@@ -133,17 +133,19 @@ void wm_title(Win *w, const char *fmt, ...) {
 }
 
 // ---- the client text grid
-int wcols(Win *w) { return (w->w - 6) / CW; }
-int wrows(Win *w) { return (w->h - TITLE_H - 4) / CH; }
+int wcw(Win *w) { return w->big ? 6 : CW; }
+int wch(Win *w) { return w->big ? 12 : CH; }
+int wcols(Win *w) { return (w->w - 6) / wcw(w); }
+int wrows(Win *w) { return (w->h - TITLE_H - 4) / wch(w); }
 
 void wtext(Win *w, int col, int row, const char *s, u32 c) {
 	if (row < 0 || row >= wrows(w) || col >= wcols(w)) return;
-	font_textn(&font_small, w->x + 3 + col * CW, w->y + TITLE_H + 2 + row * CH, s, c, wcols(w) - col);
+	font_textn(w->big ? &font_big : &font_small, w->x + 3 + col * wcw(w), w->y + TITLE_H + 2 + row * wch(w), s, c, wcols(w) - col);
 }
 
 void wbar(Win *w, int row, u32 c) {
 	if (row < 0 || row >= wrows(w)) return;
-	C2D_DrawRectSolid(w->x + 1, w->y + TITLE_H + 1 + row * CH, 0.5f, w->w - 2, CH, c);
+	C2D_DrawRectSolid(w->x + 1, w->y + TITLE_H + 1 + row * wch(w), 0.5f, w->w - 2, wch(w), c);
 }
 
 static void draw_win(Win *w, bool focused) {

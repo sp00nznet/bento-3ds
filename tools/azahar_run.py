@@ -669,6 +669,101 @@ def net_setup(d, names=("gopher", "irc", "todo")):
     return proc, log
 
 
+def books_setup(d):
+    """The books package, an EPUB built here (an XML declaration, entities, a heading, a %20 href, a ../ href) and a
+    hard-wrapped .txt, in sdmc:/books."""
+    import zipfile
+    net_setup_pkgs(d, ("books",))
+    b = d.parent.parent / "books"
+    if b.exists():
+        shutil.rmtree(b)
+    b.mkdir()
+    head = '<?xml version="1.0" encoding="utf-8"?>\n<!DOCTYPE html>\n<html xmlns="http://www.w3.org/1999/xhtml"><head><title>x</title><style>p { margin: 0 }</style></head><body>\n'
+    words = "the quick brown fox jumps over the lazy dog while the band plays on and on into the night".split()
+    paras = "".join(f"<p>Paragraph {i}: " + " ".join(words[(i + k) % len(words)] for k in range(60)) + ".</p>\n" for i in range(1, 13))
+    ch1 = head + "<h1>Chapter One</h1>\n<p>&ldquo;Hello,&rdquo; said Alice &amp; the &lt;cat&gt;.</p>\n" + paras + "</body></html>"
+    ch2 = head + "<h2>Chapter Two</h2><p>Dash&#x2014;here and caf&#233;.</p></body></html>"
+    ch3 = head + "<h2>Chapter Three</h2><p>The end.</p></body></html>"
+    opf = ('<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">'
+           "<dc:title>Alice Test</dc:title></metadata><manifest>"
+           '<item id="c1" href="ch1.xhtml" media-type="application/xhtml+xml"/>'
+           "<item id='c2' href='text/ch%202.xhtml' media-type='application/xhtml+xml'/>"
+           '<item id="c3" href="../OEBPS/ch3.xhtml" media-type="application/xhtml+xml"/>'
+           '<item id="css" href="style.css" media-type="text/css"/>'
+           '</manifest><spine><itemref idref="c1"/><itemref idref="c2"/><itemref idref="c3"/></spine></package>')
+    with zipfile.ZipFile(b / "Alice Test.epub", "w") as z:
+        z.writestr("mimetype", "application/epub+zip")
+        z.writestr("META-INF/container.xml", '<?xml version="1.0"?><container><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>')
+        z.writestr("OEBPS/content.opf", opf)
+        z.writestr("OEBPS/ch1.xhtml", ch1)
+        z.writestr("OEBPS/text/ch 2.xhtml", ch2)
+        z.writestr("OEBPS/ch3.xhtml", ch3)
+    (b / "Plain.txt").write_text("This is the first paragraph\nof the plain text book.\n\nSecond paragraph here.\n")
+
+
+BOOKS = r"""wait 1000
+tap 265 54
+wait 300
+type books
+key Enter
+wait 2500
+shot books-list
+button A
+wait 3000
+shot books-page
+button RIGHT
+wait 1000
+button B
+wait 1000
+button A
+wait 3000
+type f
+wait 1500
+shot books-small
+type r
+wait 1500
+shot books-book-left
+type r
+wait 1500
+shot books-book-right
+type r
+wait 1500
+type c
+type 2
+key Enter
+wait 2500
+shot books-ch2
+button B
+wait 1000
+button DOWN
+button A
+wait 2500
+shot books-txt
+button B
+wait 1000
+button X
+idle
+button START
+tap 265 166
+"""
+BOOKS_EXPECT = [
+    r"\+   Alice Test\.epub\n.*\+   Plain\.txt",
+    r"\+ Chapter One",
+    r"said Alice & the <cat>\.",            # entities decoded
+    r"= ch 1/3  p 1/5  6%",                   # the big font: 65 columns, 16 lines a page
+    r"= ch 1/3  p 2/5",
+    r"\+   Alice Test\.epub  \(started\)",
+    r"= ch 1/3  p 2/5[^\n]*\n(.*\n)*?.*= ch 1/3  p 2/5",   # reopened where it was left
+    r"= ch 1/3  p 1/4",                       # the small font: 78 columns, 20 lines; the top paragraph is on page 1 now
+    r"= ch 2/3  p 1/1",                       # c 2, through text/ch%202.xhtml
+    r"\+ Chapter Two",
+    r"\+ Dash.{1,3}here and caf.{1,2}\.",     # numeric entities to UTF-8
+    r"\+ This is the first paragraph of the plain text book\.",   # hard-wrapped lines joined
+    r"launch Exit",
+    r"\d quit$",
+]
+
+
 def comics_setup(d):
     """The comics package, a CBZ of ffmpeg's test patterns (page1, page2, page10, plus junk), a broken one, pictures."""
     import zipfile
@@ -780,8 +875,9 @@ def from_bmp(bmp, png):
 
 
 def main():
+    sys.stdout.reconfigure(errors="replace")   # the console's codepage can't show every character a book has
     ap = argparse.ArgumentParser()
-    ap.add_argument("mode", choices=["tour", "shell", "pkg", "net", "gemini", "vnc", "music", "comics", "title", "script"])
+    ap.add_argument("mode", choices=["tour", "shell", "pkg", "net", "gemini", "vnc", "music", "comics", "books", "title", "script"])
     ap.add_argument("--script", help="script mode: an autopilot file to run (no checks)")
     ap.add_argument("--secs", type=int, default=120)
     ap.add_argument("--pkgs", default="", help="script mode: packages from pkgs/ to install first, comma-separated")
@@ -792,7 +888,7 @@ def main():
     if a.mode == "title":
         auto.unlink(missing_ok=True)
     else:
-        auto.write_text(Path(a.script).read_text() if a.mode == "script" else {"tour": TOUR, "shell": SHELL, "pkg": PKG, "net": NET, "gemini": GEMINI, "vnc": VNC, "music": MUSIC, "comics": COMICS}[a.mode])
+        auto.write_text(Path(a.script).read_text() if a.mode == "script" else {"tour": TOUR, "shell": SHELL, "pkg": PKG, "net": NET, "gemini": GEMINI, "vnc": VNC, "music": MUSIC, "comics": COMICS, "books": BOOKS}[a.mode])
     server = None
     irc_log = None
     if a.mode == "pkg":
@@ -803,6 +899,8 @@ def main():
         music_setup(d)
     if a.mode == "comics":
         comics_setup(d)
+    if a.mode == "books":
+        books_setup(d)
     if a.pkgs:
         net_setup_pkgs(d, a.pkgs.split(","))
     if a.mode == "vnc":
@@ -826,7 +924,7 @@ def main():
             if a.mode == "title" and time.time() - t0 > 8:
                 print("shot title", "ok" if shot(p.pid, shots / "title.png") else "FAILED")
                 break
-            text = log.read_text(errors="replace")
+            text = log.read_text(encoding="utf-8", errors="replace")
             new, pos = text[pos:], len(text)
             for line in new.splitlines():
                 m = re.search(r"\bshot (\S+) \(", line)
@@ -842,7 +940,7 @@ def main():
     p.kill()
     if server:
         server.kill()
-    text = log.read_text(errors="replace") if log.exists() else ""
+    text = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
     print(text[-4000:])
     if a.mode in ("title", "script"):
         return 0
@@ -850,7 +948,7 @@ def main():
         (d / junk).unlink(missing_ok=True)
     if (d / "t").is_dir():
         (d / "t").rmdir()
-    missing = [e for e in {"tour": EXPECT, "shell": SHELL_EXPECT, "pkg": PKG_EXPECT, "net": NET_EXPECT, "gemini": GEMINI_EXPECT, "vnc": VNC_EXPECT, "music": MUSIC_EXPECT, "comics": COMICS_EXPECT}[a.mode] if not re.search(e, text, re.M | re.S)]
+    missing = [e for e in {"tour": EXPECT, "shell": SHELL_EXPECT, "pkg": PKG_EXPECT, "net": NET_EXPECT, "gemini": GEMINI_EXPECT, "vnc": VNC_EXPECT, "music": MUSIC_EXPECT, "comics": COMICS_EXPECT, "books": BOOKS_EXPECT}[a.mode] if not re.search(e, text, re.M | re.S)]
     if a.mode == "gemini":   # what BENTO remembered must be the servers' real certificates
         real = dict(l.split() for l in Path(str(irc_log) + ".fingerprints").read_text().splitlines())
         kh = (d / "data" / "gemini" / "known_hosts").read_text() if (d / "data" / "gemini" / "known_hosts").exists() else ""
@@ -861,7 +959,7 @@ def main():
         got = Path(str(irc_log) + ".vnc").read_text(errors="replace") if Path(str(irc_log) + ".vnc").exists() else ""
         missing += [f"vnc server never got {e}" for e in VNC_SERVER_EXPECT if not re.search(e, got, re.M)]
     if irc_log and a.mode == "net":
-        got = irc_log.read_text(errors="replace") if irc_log.exists() else ""
+        got = irc_log.read_text(encoding="utf-8", errors="replace") if irc_log.exists() else ""
         missing += [f"irc server never got {e}" for e in NET_SERVER_EXPECT if not re.search(e, got, re.M)]
         (d / "fake.3dsx").unlink(missing_ok=True)
     if a.mode == "pkg":

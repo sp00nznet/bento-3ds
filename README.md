@@ -19,6 +19,15 @@ the GPU and sleep keep working.
   - `vnc host[:display] [password]`: a VNC viewer (raw 16-bit pixels, no password or a VNC password). It shows a
     window-sized piece of the remote screen 1:1 and pans at the edges; arrows move the pointer, A/B/Tab click left,
     right, middle, Ctrl+T switches to sending keys.
+- **Readers (0.7), as packages:**
+  - `comics [comic | folder | picture]`: comics (.cbz, .cbr, or any zip/rar/7z of pictures), folders of pictures and
+    single JPEG/PNG pictures (default `sdmc:/comics`). Left/Right or A turn the page, Up/Down scroll it, `z` fits the
+    width or the whole page, `g` goes to a page.
+  - `books [book.epub | book.txt | folder]`: EPUB and plain-text books, a page at a time in a bigger font (default
+    `sdmc:/books`). Right/Down/A next page, Left/Up back, `f` big or small font, `c` goes to a chapter.
+  - **Book mode**, in both: `r` turns the page for holding the console on its side like a book, top screen on the
+    left, then on the right, then back. The page fills the top screen (240x400) and the D-pad turns with it.
+  - Each keeps your place in every comic and book (`data/comics/places`, `data/books/places`).
 - **Music (0.6):** `music [folder | file | list.m3u]` (a package) plays MP3 and Ogg Vorbis from the SD card
   (default `sdmc:/music`), or from the share through an `.m3u` of `nfs://` or `http://` URLs. A plays from the picked
   song to the end of the folder. Songs stream as they play, so length doesn't matter (an hour's podcast is fine);
@@ -72,7 +81,7 @@ files (`require` finds `.lua` files beside `main.lua`). In `main.lua`, `arg` hol
 and the shell commands all work. `python tools/pkg_publish.py` puts every package on the share (Y:) and rewrites the
 index; `python tools/pkg_publish.py todo` does one. Bump `version=` to ship an update: `pkg update` picks it up.
 Examples: `pkgs/todo`, `pkgs/life`, and with windows and the network, `pkgs/gopher`, `pkgs/gemini`, `pkgs/irc`,
-`pkgs/vnc`, `pkgs/music`.
+`pkgs/vnc`, `pkgs/music`, `pkgs/comics`, `pkgs/books`.
 
 What a package can call, besides Lua's own libraries and the shell commands:
 
@@ -98,6 +107,11 @@ What a package can call, besides Lua's own libraries and the shell commands:
 | `bento.get(url)` → data or nil, err | an `http://` or `nfs://` file |
 | `bento.start(line)` | runs a shell line as a background task |
 | `bento.vncauth(password, challenge)` | VNC's DES answer to a 16-byte challenge |
+| `w:book('left' \| 'right' \| false)` | the window becomes a 240x400 page filling the top screen, turned for a console held on its side (top screen on that side), D-pad turned to match; false makes it a window again |
+| `w:font('big' \| 'small')` | the 6x10 font (cells 6x12) for reading, or the usual 5x8 |
+| `w:canvas(false)` | back to lines from pixels |
+| `bento.archive(path)`, `bento.unpack(path, name)` | the files in a zip/rar/7z (libarchive), and one of them as a string |
+| `w, h, pixels = bento.image(data[, maxw, maxh])` | a JPEG or PNG decoded and shrunk to fit, as RGB565 for `w:blit` |
 | `bento.music.play(list[, i])` | plays a list of songs (paths or URLs; MP3, Ogg) from song i on, on its own thread; nil, why without the sound firmware |
 | `bento.music.status()` | `{state, path, index, count, pos, len, err}`; state is stopped, loading, playing or paused; pos and len in seconds |
 | `bento.music.pause([on])`, `stop()`, `skip(n)`, `seek(s)` | pause (or toggle), stop, move n songs, jump to s seconds |
@@ -114,7 +128,9 @@ Everything that waits yields to the desktop; nothing blocks it.
   trust on first use, a changed certificate; checks the kept fingerprints are the real ones) and `vnc` (pixels, a
   click at a known spot, panning, keys, a password login and a wrong one) and `music` (songs made by ffmpeg: MP3
   and Ogg, stereo and mono, a broken file skipped, pause from the window and the taskbar, skip, seek, stop, playing
-  on after the window closes): drive BENTO in
+  on after the window closes), `comics` (a CBZ made from ffmpeg's test patterns: page order, scrolling, both fits, book
+  mode both ways with the D-pad turned, a broken file, pictures in a folder) and `books` (an EPUB built by the test:
+  entities, a heading, odd hrefs; pages, fonts, book mode, chapters, the place kept, a plain .txt): drive BENTO in
   Azahar through the autopilot (`sdmc:/3ds/bento/auto.txt`, commands listed in `source/main.c`), save
   `docs/screenshots/*.png` and check the log (under the autopilot, shell output is copied there as `| ` lines).
   Each prints PASS or FAIL. `script --script <file>` runs any autopilot file without checks.
@@ -122,5 +138,5 @@ Everything that waits yields to the desktop; nothing blocks it.
 Logs: `sdmc:/3ds/bento/log.txt`, plus BETA LINE's `sdmc:/3ds/beta/logs/bento/`.
 
 The font code is GIBSON POCKET's, the fonts are public domain, Lua 5.4.7 is vendored in `third_party/lua` (MIT),
-minimp3 (CC0) and stb_vorbis (public domain) decode music, and libnfs 8.0.1 (LGPL-2.1) is a submodule built by `third_party/libnfs-3ds`, as in PULLDOWN; see PROVENANCE.md.
+minimp3 (CC0) and stb_vorbis (public domain) decode music, libarchive, libjpeg-turbo and libpng (from devkitPro's portlibs) open comics and books, and libnfs 8.0.1 (LGPL-2.1) is a submodule built by `third_party/libnfs-3ds`, as in PULLDOWN; see PROVENANCE.md.
 BENTO's own code is MIT licensed.

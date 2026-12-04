@@ -13,4 +13,14 @@
 | `third_party/stb/stb_vorbis.c` | [nothings/stb](https://github.com/nothings/stb) @ 6b5799b, v1.25 | public domain or MIT, your choice (end of the file) | 97a8febc738e6a29fafc8d8bc557c7f17ad3db7ba6544485f59395cc6008b764 |
 | `common.mk` | devkitPro's 3DS application template, via gibson-pocket-3ds (SOURCES and INCLUDES made overridable) | devkitPro examples (public domain) | |
 
+Linked from devkitPro's 3DS portlibs (the `devkitpro/devkitarm` image), not kept in this repo; their licences ask
+that a binary release carries their notices:
+
+| Library | Version | License | For |
+|---|---|---|---|
+| libarchive | 3.7.4 | BSD-2-Clause | reading zip/cbz/epub, rar/cbr, 7z (bento.archive, bento.unpack) |
+| libjpeg-turbo (turbojpeg) | 3.1.3 | IJG + BSD-3-Clause + zlib | JPEG pages, decoded at 1/2..1/8 size when that's enough |
+| libpng | 1.6.53 | libpng (PNG Reference Library License v2) | PNG pages |
+| zlib, bzip2, xz (liblzma), lz4, zstd | 1.3.1, -, 5.8.2, 1.9.3, 1.5.5 | zlib, bzip2 (BSD-like), 0BSD, BSD-2-Clause, BSD-3-Clause | libarchive's decompressors |
+
 Everything else is written for this repo.
