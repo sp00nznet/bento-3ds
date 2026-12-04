@@ -117,7 +117,10 @@ static void status_bar(void) {
 	C2D_DrawRectSolid(0, 0, 0.5f, 400, DESK_Y, C_BAR);
 	font_text(&font_small, 4, 2, "BENTO", C_SEL);
 	Win *w = wm_top();
-	if (w) font_textn(&font_small, 40, 2, w->title, C_BARTEXT, 44);
+	char m[64];
+	bool music = music_now(m, sizeof m);   // the song shares the bar with the window's title
+	if (w) font_textn(&font_small, 40, 2, w->title, C_BARTEXT, music ? 20 : 44);
+	if (music) font_textn(&font_small, 150, 2, m, C_SEL, 34);
 	time_t t = time(NULL);
 	struct tm *tm = gmtime(&t);   // the 3DS clock is local time already
 	u8 batt = 0, charging = 0;
@@ -135,13 +138,21 @@ static void status_bar(void) {
 	for (int i = 0; i < 3; i++) C2D_DrawRectSolid(x + i * 4, 9 - 2 * (i + 1), 0.5f, 3, 2 * (i + 1) + 1, i < wifi ? C_BARTEXT : C_DIM);
 }
 
+#define MUSIC_X 296   // the music button, at the taskbar's right end while a song is on
+
 static void taskbar(void) {
 	C2D_DrawRectSolid(0, 0, 0.5f, 320, 20, C_BAR);
 	for (int i = 0; i < P_COUNT; i++) {
 		C2D_DrawRectSolid(2 + i * 40, 2, 0.5f, 38, 16, panel == i ? C_SEL : C_TITLE_OFF);
 		font_text(&font_small, 2 + i * 40 + 9, 6, PANELS[i], panel == i ? C_INK : C_WHITE);
 	}
-	int x0 = 124, n = nwins, bw = n ? (320 - x0 - 2) / n : 0;
+	char m[64];
+	bool music = music_now(m, sizeof m);
+	if (music) {   // the music button: pause / go on
+		C2D_DrawRectSolid(MUSIC_X, 2, 0.5f, 318 - MUSIC_X, 16, C_SEL);
+		font_text(&font_small, MUSIC_X + 6, 6, m[0] == '|' ? ">" : "||", C_INK);
+	}
+	int x0 = 124, n = nwins, bw = n ? ((music ? MUSIC_X : 320) - x0 - 2) / n : 0;
 	if (bw > 64) bw = 64;
 	for (int i = 0; i < n; i++) {   // one button per window, oldest first
 		Win *w = wins[i];
@@ -155,7 +166,10 @@ static Win *taskbar_wins[MAX_WIN];   // the order at the last draw, so a tap hit
 
 static void taskbar_tap(int x) {
 	if (x < 122) { int p = x / 40; if (p < P_COUNT) set_panel(p == P_MENU && panel == P_MENU ? panel_before_menu : p); return; }
-	int n = nwins, bw = n ? (320 - 124 - 2) / n : 0;
+	char m[64];
+	bool music = music_now(m, sizeof m);
+	if (music && x >= MUSIC_X) { music_toggle(); return; }
+	int n = nwins, bw = n ? ((music ? MUSIC_X : 320) - 124 - 2) / n : 0;
 	if (bw > 64) bw = 64;
 	int i = bw ? (x - 124) / bw : -1;
 	if (i >= 0 && i < n) wm_focus(taskbar_wins[i]);
@@ -378,6 +392,7 @@ int main(void) {
 	while (nwins) wm_close(wins[0]);
 	C2D_Fini();
 	C3D_Fini();
+	music_exit();
 	socExit();
 	httpcExit();
 	sslcExit();

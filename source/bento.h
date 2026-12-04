@@ -7,7 +7,7 @@
 #include <stdbool.h>
 #include "font.h"
 
-#define BENTO_VER "0.5.0"
+#define BENTO_VER "0.6.0"
 #define BENTO_DIR "sdmc:/3ds/bento"
 
 #define C_DESK      C2D_Color32(0x30, 0x3a, 0x40, 0xff)
@@ -92,6 +92,12 @@ void editor_open(const char *path);         // a text file, new or not; anything
 struct lua_State;
 void bentolib_open(struct lua_State *L);    // adds window, tcp to the bento table on top of the stack
 bool shell_stopping(struct lua_State *L);   // Ctrl+C was pressed in this script's shell
+
+// music.c
+void music_open(struct lua_State *L);       // bento.music, onto the bento table on top of the stack
+bool music_now(char *s, size_t n);          // what's playing, for the status bar; false when nothing is
+void music_toggle(void);                    // pause / go on
+void music_exit(void);
 
 // net.c
 void net_init(void);

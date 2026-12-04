@@ -618,6 +618,7 @@ void bentolib_open(lua_State *L) {   // with the bento table on top of the stack
 	lua_setfield(L, -2, "tls");
 	lua_pushcfunction(L, l_vncauth);
 	lua_setfield(L, -2, "vncauth");
+	music_open(L);
 	luaL_getmetatable(L, "bento.win");   // so the prelude can add Lua methods (w:input)
 	lua_getfield(L, -1, "__index");
 	lua_setfield(L, -3, "_win");

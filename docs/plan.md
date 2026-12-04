@@ -15,12 +15,21 @@ not a new kernel (path C) or a Linux distro (path A; linux-3ds still lacks a dep
    the **Apps** tile with background tasks. Left: trying launch on hardware (Azahar has no Luma, so only the refusal
    is tested).
 
+5. **Media apps**: *started in 0.6.0*: **music** (bento.music, a C service: minimp3 and stb_vorbis decode on a
+   thread above the UI and feed the DSP, so songs go on after the window closes; status bar line and a taskbar
+   pause button). Next: an image viewer and **CBZ comics** (unzip + image decode in C, shown on canvases), then
+   an **EPUB / text reader** with a bigger reading font. Both readers get a **book mode**: the console held on its
+   side, like a book, with the page drawn rotated 90 degrees so the top screen is a tall 240x400 page.
+
 Later, when it should sit on the HOME Menu: a CIA build (makerom, as bone did) with a banner.
 
 Ideas next: IRC over TLS (6697) now that bento.tls exists; VNC's faster encodings (CopyRect, hextile) and the
 stylus as its mouse; an image viewer on canvases; a CIA build.
 
-Known gaps in 0.5.0: TLS is 1.2 only (mbedtls 2.28) and checks no certificate authority (apps pin fingerprints);
+Known gaps in 0.6.0: a song is read whole into memory first (32 MB at most, so no long mixes or podcasts yet; a
+short pause while each one loads); no tags (the file name is the title); closing the lid sleeps, which pauses
+the music; on an Old 3DS the MP3 decoder's speed is untested (log.txt says "underrun" if it can't keep up).
+From 0.5.0: TLS is 1.2 only (mbedtls 2.28) and checks no certificate authority (apps pin fingerprints);
 VNC is raw pixels only, so a busy remote screen is slow over Wi-Fi; a background task with no window can't be
 stopped except by closing BENTO; an app started from a shell holds that shell (use start or the Apps tile).
 From 0.3.0: package versions are compared as "different", not "newer" (republishing an older version

@@ -19,6 +19,11 @@ the GPU and sleep keep working.
   - `vnc host[:display] [password]`: a VNC viewer (raw 16-bit pixels, no password or a VNC password). It shows a
     window-sized piece of the remote screen 1:1 and pans at the edges; arrows move the pointer, A/B/Tab click left,
     right, middle, Ctrl+T switches to sending keys.
+- **Music (0.6):** `music [folder | file | list.m3u]` (a package) plays MP3 and Ogg Vorbis from the SD card
+  (default `sdmc:/music`), or from the share through an `.m3u` of `nfs://` or `http://` URLs. A plays from the picked
+  song to the end of the folder, Left/Right skip, `[` `]` jump 10 s, space or A on the playing song pauses. The music
+  goes on when the window closes: the status bar shows the song and time, and the button at the taskbar's right end
+  pauses it. Needs the sound firmware every Luma setup should have: `sdmc:/3ds/dspfirm.cdc`, which DSP1 dumps once.
 - **Apps (0.5):** the Apps tile lists installed packages; A starts one in the background, so no shell waits on it.
   `start <app> [args]` does the same from a shell. A background task that prints anything, or fails, gets a Shell
   window showing it when it ends.
@@ -66,7 +71,7 @@ files (`require` finds `.lua` files beside `main.lua`). In `main.lua`, `arg` hol
 and the shell commands all work. `python tools/pkg_publish.py` puts every package on the share (Y:) and rewrites the
 index; `python tools/pkg_publish.py todo` does one. Bump `version=` to ship an update: `pkg update` picks it up.
 Examples: `pkgs/todo`, `pkgs/life`, and with windows and the network, `pkgs/gopher`, `pkgs/gemini`, `pkgs/irc`,
-`pkgs/vnc`.
+`pkgs/vnc`, `pkgs/music`.
 
 What a package can call, besides Lua's own libraries and the shell commands:
 
@@ -92,6 +97,9 @@ What a package can call, besides Lua's own libraries and the shell commands:
 | `bento.get(url)` → data or nil, err | an `http://` or `nfs://` file |
 | `bento.start(line)` | runs a shell line as a background task |
 | `bento.vncauth(password, challenge)` | VNC's DES answer to a 16-byte challenge |
+| `bento.music.play(list[, i])` | plays a list of songs (paths or URLs; MP3, Ogg) from song i on, on its own thread; nil, why without the sound firmware |
+| `bento.music.status()` | `{state, path, index, count, pos, len, err}`; state is stopped, loading, playing or paused; pos and len in seconds |
+| `bento.music.pause([on])`, `stop()`, `skip(n)`, `seek(s)` | pause (or toggle), stop, move n songs, jump to s seconds |
 | `sleep(ms)`, `bento.launch(path)`, `APP.dir`, `APP.data`, `arg` | |
 
 Everything that waits yields to the desktop; nothing blocks it.
@@ -103,7 +111,9 @@ Everything that waits yields to the desktop; nothing blocks it.
   server standing in for the share, with a hostile package that must be refused), `net` (gopher, irc and the Apps
   tile against `tools/fake_servers.py`, and launching, which must be refused cleanly in Azahar), `gemini` (TLS,
   trust on first use, a changed certificate; checks the kept fingerprints are the real ones) and `vnc` (pixels, a
-  click at a known spot, panning, keys, a password login and a wrong one): drive BENTO in
+  click at a known spot, panning, keys, a password login and a wrong one) and `music` (songs made by ffmpeg: MP3
+  and Ogg, stereo and mono, a broken file skipped, pause from the window and the taskbar, skip, seek, stop, playing
+  on after the window closes): drive BENTO in
   Azahar through the autopilot (`sdmc:/3ds/bento/auto.txt`, commands listed in `source/main.c`), save
   `docs/screenshots/*.png` and check the log (under the autopilot, shell output is copied there as `| ` lines).
   Each prints PASS or FAIL. `script --script <file>` runs any autopilot file without checks.
@@ -111,5 +121,5 @@ Everything that waits yields to the desktop; nothing blocks it.
 Logs: `sdmc:/3ds/bento/log.txt`, plus BETA LINE's `sdmc:/3ds/beta/logs/bento/`.
 
 The font code is GIBSON POCKET's, the fonts are public domain, Lua 5.4.7 is vendored in `third_party/lua` (MIT),
-and libnfs 8.0.1 (LGPL-2.1) is a submodule built by `third_party/libnfs-3ds`, as in PULLDOWN; see PROVENANCE.md.
+minimp3 (CC0) and stb_vorbis (public domain) decode music, and libnfs 8.0.1 (LGPL-2.1) is a submodule built by `third_party/libnfs-3ds`, as in PULLDOWN; see PROVENANCE.md.
 BENTO's own code is MIT licensed.

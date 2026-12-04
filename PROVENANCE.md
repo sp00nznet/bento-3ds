@@ -9,6 +9,8 @@
 | `third_party/lua/` | Lua 5.4.7, [lua.org/ftp/lua-5.4.7.tar.gz](https://www.lua.org/ftp/lua-5.4.7.tar.gz) (sha256 matches lua.org's list), `src/` without `lua.c` and `luac.c` | MIT (in `lua.h`) | tarball 9fbf5e28ef86c69858f6d3d34eccc32e911c1a28b4120ff3e84aaa70cfbf1e30 |
 | `third_party/libnfs-src` | [sahlberg/libnfs](https://github.com/sahlberg/libnfs) tag libnfs-8.0.1 (504caa8), a submodule | LGPL-2.1, linked statically as PULLDOWN does; the source and its 3DS build (`third_party/libnfs-3ds`) are in this repo, so it can be relinked | |
 | `third_party/libnfs-3ds/` | shelf-3ds `third_party/libnfs-3ds` (ours): Makefile, config.h, compat3ds.c/h | MIT | |
+| `third_party/minimp3/` | [lieff/minimp3](https://github.com/lieff/minimp3) @ 48e3a08: `minimp3.h`, `minimp3_ex.h`, `LICENSE` | CC0 1.0 (public domain) | minimp3.h eb4b44812cfe77a358aa1820462cc877473a8d97206009ebecd18b60a123875a, minimp3_ex.h ec1240ad4f29961ed83a9da160fcb190ce2253b618aaae36dfbd7bab4d5eedcf |
+| `third_party/stb/stb_vorbis.c` | [nothings/stb](https://github.com/nothings/stb) @ 6b5799b, v1.25 | public domain or MIT, your choice (end of the file) | 97a8febc738e6a29fafc8d8bc557c7f17ad3db7ba6544485f59395cc6008b764 |
 | `common.mk` | devkitPro's 3DS application template, via gibson-pocket-3ds (SOURCES and INCLUDES made overridable) | devkitPro examples (public domain) | |
 
 Everything else is written for this repo.

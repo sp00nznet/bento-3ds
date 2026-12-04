@@ -448,6 +448,67 @@ VNC_EXPECT = [
 ]
 VNC_SERVER_EXPECT = [r"^req full 0 0 398 205$", r"^ptr 159 102 1$", r"^ptr 159 102 0$", r"^req full 99 0 398 205$", r"^key 1 104$", r"^key 1 105$", r"^key 1 65293$", r"^auth ok$", r"^auth bad$"]
 
+MUSIC = r"""wait 1000
+tap 265 54
+wait 300
+type music
+key Enter
+wait 2000
+shot music
+button DOWN
+button A
+wait 2500
+shot music-playing
+wait 12000
+button A
+wait 1500
+button A
+wait 1000
+tap 305 10
+wait 1000
+button RIGHT
+wait 2000
+button LEFT
+wait 1500
+type ]
+wait 2500
+type s
+wait 1000
+button UP
+button A
+wait 1000
+button B
+wait 1000
+button DOWN
+button A
+wait 1500
+button X
+wait 1500
+shot music-bg
+button START
+tap 265 166
+"""
+MUSIC_EXPECT = [
+    r"\+ More/",
+    r"music: sdmc:/music/01 one\.mp3 \(44100 Hz, 2 ch, 4 s\)",
+    r"= > 01 one  0:01 / 0:04  \(1 of 4\)",
+    r"= > 01 one  0:03 / 0:04  \(1 of 4\)",
+    r"music: sdmc:/music/02 two\.ogg \(22050 Hz, 2 ch, 3 s\)",
+    r"= > 02 two  0:01 / 0:03  \(2 of 4\)",
+    r"music: not an MP3",
+    r"music: sdmc:/music/04 three\.mp3 \(32000 Hz, 1 ch, 2 s\)",
+    r"= > 04 three  0:01 / 0:02  \(4 of 4\)",
+    r"= A plays",                                   # the folder ran out
+    r"= \|\| 01 one  0:0\d / 0:04",                 # A on the playing song pauses
+    r"= \|\| 01 one[^\n]*\n(.*\n)*?.*= > 01 one",   # and the taskbar button goes on
+    r"= > 02 two[^\n]*\n(.*\n)*?.*= > 01 one[^\n]*\n(.*\n)*?.*= > 02 two",   # next, previous, then ] ran 01 out
+    r"= > 02 two[^\n]*\n(.*\n)*?.*= A plays",       # s stopped it
+    r"\+   deep",                                   # into More/ and back
+    r"shot music-bg \(2 windows, top: Shell",       # the window closed, the music didn't
+    r"launch Exit",
+    r"\d quit$",
+]
+
 PKG_EXPECT = [
     r"\| from http://127\.0\.0\.1:8399/\.bento-pkgs$",
     r"\| life +1\.0 +Conway",
@@ -513,10 +574,7 @@ def instance():
 def net_setup(d, names=("gopher", "irc", "todo")):
     """Packages installed straight from pkgs/, a fake .3dsx to launch, and the fake servers running."""
     import tempfile
-    for name in names:
-        dst = d / "apps" / name
-        shutil.copytree(HERE / "pkgs" / name, dst, ignore=shutil.ignore_patterns("PKG"))
-        (dst / "VERSION").write_text("test\n")
+    net_setup_pkgs(d, names)
     (d / "fake.3dsx").write_bytes(b"3DSX not really")
     log = Path(tempfile.mkdtemp(prefix="bento-net-")) / "irc.log"
     proc = subprocess.Popen([sys.executable, str(HERE / "tools" / "fake_servers.py"), str(log)])
@@ -525,6 +583,34 @@ def net_setup(d, names=("gopher", "irc", "todo")):
             break
         time.sleep(0.2)
     return proc, log
+
+
+def music_setup(d):
+    """The music package, songs made by ffmpeg in sdmc:/music, and a stand-in DSP firmware (Azahar's DSP is HLE)."""
+    net_setup_pkgs(d, ("music",))
+    sd = d.parent.parent
+    m = sd / "music"
+    if m.exists():
+        shutil.rmtree(m)
+    (m / "More").mkdir(parents=True)
+    def tone(out, hz, secs, args):
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", f"sine=frequency={hz}:duration={secs}"] + args + [str(out)], check=True)
+    tone(m / "01 one.mp3", 440, 4, ["-ac", "2", "-ar", "44100", "-b:a", "128k"])
+    tone(m / "02 two.ogg", 660, 3, ["-ac", "1", "-ar", "22050", "-c:a", "libvorbis"])
+    (m / "03 broken.mp3").write_text("this is not music " * 200)
+    tone(m / "04 three.mp3", 550, 2, ["-ac", "1", "-ar", "32000", "-b:a", "64k"])
+    shutil.copy(m / "04 three.mp3", m / "More" / "deep.mp3")
+    (m / "notes.txt").write_text("not a song\n")
+    fw = sd / "3ds" / "dspfirm.cdc"
+    if not fw.exists():
+        fw.write_bytes(b"\0" * 1024)
+
+
+def net_setup_pkgs(d, names):
+    for name in names:
+        dst = d / "apps" / name
+        shutil.copytree(HERE / "pkgs" / name, dst, ignore=shutil.ignore_patterns("PKG"))
+        (dst / "VERSION").write_text("test\n")
 
 
 def pkg_setup(d):
@@ -580,7 +666,7 @@ def from_bmp(bmp, png):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("mode", choices=["tour", "shell", "pkg", "net", "gemini", "vnc", "title", "script"])
+    ap.add_argument("mode", choices=["tour", "shell", "pkg", "net", "gemini", "vnc", "music", "title", "script"])
     ap.add_argument("--script", help="script mode: an autopilot file to run (no checks)")
     ap.add_argument("--secs", type=int, default=120)
     ap.add_argument("--build", default=str(HERE / "bento.3dsx"))
@@ -590,13 +676,15 @@ def main():
     if a.mode == "title":
         auto.unlink(missing_ok=True)
     else:
-        auto.write_text(Path(a.script).read_text() if a.mode == "script" else {"tour": TOUR, "shell": SHELL, "pkg": PKG, "net": NET, "gemini": GEMINI, "vnc": VNC}[a.mode])
+        auto.write_text(Path(a.script).read_text() if a.mode == "script" else {"tour": TOUR, "shell": SHELL, "pkg": PKG, "net": NET, "gemini": GEMINI, "vnc": VNC, "music": MUSIC}[a.mode])
     server = None
     irc_log = None
     if a.mode == "pkg":
         server = pkg_setup(d)
     if a.mode == "net":
         server, irc_log = net_setup(d)
+    if a.mode == "music":
+        music_setup(d)
     if a.mode == "vnc":
         server, irc_log = net_setup(d, ("vnc",))
     if a.mode == "gemini":
@@ -642,7 +730,7 @@ def main():
         (d / junk).unlink(missing_ok=True)
     if (d / "t").is_dir():
         (d / "t").rmdir()
-    missing = [e for e in {"tour": EXPECT, "shell": SHELL_EXPECT, "pkg": PKG_EXPECT, "net": NET_EXPECT, "gemini": GEMINI_EXPECT, "vnc": VNC_EXPECT}[a.mode] if not re.search(e, text, re.M | re.S)]
+    missing = [e for e in {"tour": EXPECT, "shell": SHELL_EXPECT, "pkg": PKG_EXPECT, "net": NET_EXPECT, "gemini": GEMINI_EXPECT, "vnc": VNC_EXPECT, "music": MUSIC_EXPECT}[a.mode] if not re.search(e, text, re.M | re.S)]
     if a.mode == "gemini":   # what BENTO remembered must be the servers' real certificates
         real = dict(l.split() for l in Path(str(irc_log) + ".fingerprints").read_text().splitlines())
         kh = (d / "data" / "gemini" / "known_hosts").read_text() if (d / "data" / "gemini" / "known_hosts").exists() else ""

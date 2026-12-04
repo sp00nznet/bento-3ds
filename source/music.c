@@ -1,0 +1,249 @@
+// bento.music: the music player as a service. A queue of songs (sdmc: paths, or http:// and nfs:// URLs) plays on
+// its own thread through the DSP, so the music goes on after the window that started it closes. MP3 (minimp3) and
+// Ogg Vorbis (stb_vorbis), both public domain. The DSP needs sdmc:/3ds/dspfirm.cdc, which DSP1 dumps once.
+#include "bento.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include "lauxlib.h"
+#include "lua.h"
+#define MINIMP3_IMPLEMENTATION
+#define MINIMP3_NO_STDIO
+#include "minimp3_ex.h"
+#define STB_VORBIS_HEADER_ONLY
+#define STB_VORBIS_NO_STDIO
+#define STB_VORBIS_NO_PUSHDATA_API
+#include "stb_vorbis.c"   // the code is in vorbis.c
+
+#define NBUF 3
+#define FRAMES 4096   // per buffer: about 0.1 s at 44.1 kHz
+enum { M_STOPPED, M_LOADING, M_PLAYING, M_PAUSED };
+static const char *STATE[] = { "stopped", "loading", "playing", "paused" };
+
+static LightLock lk;            // guards list and n (the thread copies a path out)
+static char **list;
+static int n;
+static volatile int at, want = -1, state, seek = -1;   // want: the song to load next, -2 stops; seek: seconds
+static volatile bool quit;
+static volatile u64 played, len;   // frames
+static char err[96];
+static int hz, ch;
+static Thread th;
+static bool dsp_up;
+
+static ndspWaveBuf wb[NBUF];
+static bool inflight[NBUF];
+static s16 *pcm;
+static u8 *data;                // the whole song file
+static mp3dec_ex_t mp3;
+static bool is_mp3;
+static stb_vorbis *ogg;
+
+static void unload(void) {
+	ndspChnWaveBufClear(0);
+	memset(inflight, 0, sizeof inflight);
+	if (ogg) { stb_vorbis_close(ogg); ogg = NULL; }
+	if (is_mp3) { mp3dec_ex_close(&mp3); is_mp3 = false; }
+	free(data);
+	data = NULL;
+}
+
+static u8 *read_file(const char *path, u32 *size) {   // ponytail: whole file in memory (32 MB cap); stream for long mixes
+	FILE *f = fopen(path, "rb");
+	if (!f) { snprintf(err, sizeof err, "can't open %.80s", path); return NULL; }
+	fseek(f, 0, SEEK_END);
+	long l = ftell(f);
+	fseek(f, 0, SEEK_SET);
+	u8 *b = l > 0 && l <= 32 << 20 ? malloc(l) : NULL;
+	if (!b || fread(b, 1, l, f) != (size_t)l) { free(b); b = NULL; snprintf(err, sizeof err, "can't read %.80s (32 MB at most)", path); }
+	fclose(f);
+	*size = l;
+	return b;
+}
+
+static bool load(int i) {
+	unload();
+	char path[256];
+	LightLock_Lock(&lk);
+	snprintf(path, sizeof path, "%s", i < n ? list[i] : "");
+	LightLock_Unlock(&lk);
+	at = i; state = M_LOADING; played = len = 0; err[0] = 0;
+	u32 size = 0;
+	data = strstr(path, "://") ? (u8 *)net_get(path, &size, err, sizeof err) : read_file(path, &size);
+	if (!data) return false;
+	const char *ext = strrchr(path, '.');
+	if (ext && !strcasecmp(ext, ".ogg")) {
+		int e;
+		ogg = stb_vorbis_open_memory(data, size, &e, NULL);
+		if (!ogg) { snprintf(err, sizeof err, "not Ogg Vorbis (%d)", e); return false; }
+		hz = stb_vorbis_get_info(ogg).sample_rate;
+		ch = 2;   // stb mixes anything down (or up) to stereo
+		len = stb_vorbis_stream_length_in_samples(ogg);
+	} else {
+		is_mp3 = !mp3dec_ex_open_buf(&mp3, data, size, MP3D_SEEK_TO_SAMPLE);
+		if (!is_mp3 || !mp3.samples || mp3.info.channels < 1) { snprintf(err, sizeof err, "not an MP3"); return false; }
+		hz = mp3.info.hz;
+		ch = mp3.info.channels;
+		len = mp3.samples / ch;
+	}
+	ndspChnSetInterp(0, NDSP_INTERP_LINEAR);
+	ndspChnSetRate(0, hz);
+	ndspChnSetFormat(0, ch == 1 ? NDSP_FORMAT_MONO_PCM16 : NDSP_FORMAT_STEREO_PCM16);
+	ndspChnSetPaused(0, false);
+	blog("music: %s (%d Hz, %d ch, %llu s)", path, hz, ch, len / hz);
+	state = M_PLAYING;
+	return true;
+}
+
+static int decode(s16 *out) {   // frames
+	if (ogg) return stb_vorbis_get_samples_short_interleaved(ogg, 2, out, FRAMES * 2);
+	return mp3dec_ex_read(&mp3, out, FRAMES * ch) / ch;
+}
+
+static void player(void *arg) {
+	(void)arg;
+	bool eof = false, warned = false;
+	while (!quit) {
+		int w = want;
+		if (w == -2) { want = -1; unload(); state = M_STOPPED; }
+		else if (w >= 0) {
+			want = -1;
+			eof = warned = false;
+			if (!load(w)) {
+				blog("music: %s", err);
+				unload();
+				if (w + 1 < n) want = w + 1;   // a broken file: on to the next
+				else state = M_STOPPED;
+			}
+		}
+		int s = seek;
+		if (s >= 0 && (state == M_PLAYING || state == M_PAUSED)) {
+			seek = -1;
+			u64 f = (u64)s * hz;
+			if (f > len) f = len;
+			ndspChnWaveBufClear(0);
+			memset(inflight, 0, sizeof inflight);
+			if (ogg) stb_vorbis_seek(ogg, f); else mp3dec_ex_seek(&mp3, f * ch);
+			played = f;
+			eof = false;
+		}
+		if (state == M_PLAYING) {
+			int busy = 0;
+			for (int b = 0; b < NBUF; b++) {
+				if (wb[b].status == NDSP_WBUF_QUEUED || wb[b].status == NDSP_WBUF_PLAYING) { busy++; continue; }
+				if (inflight[b]) { played += wb[b].nsamples; inflight[b] = false; }
+				if (eof) continue;
+				int got = decode(wb[b].data_pcm16);
+				if (got <= 0) { eof = true; continue; }
+				wb[b].nsamples = got;
+				DSP_FlushDataCache(wb[b].data_pcm16, got * ch * 2);
+				ndspChnWaveBufAdd(0, &wb[b]);
+				inflight[b] = true;
+			}
+			if (!busy && !eof && played && !warned) { blog("music: underrun (decoding is too slow)"); warned = true; }
+			if (eof && !busy && want == -1) { if (at + 1 < n) want = at + 1; else { unload(); state = M_STOPPED; } }   // the song ended
+		}
+		svcSleepThread(10 * 1000 * 1000);
+	}
+}
+
+// ---- for main.c: the status bar line and the taskbar button
+bool music_now(char *s, size_t sz) {
+	if (!dsp_up || state == M_STOPPED) return false;
+	char name[64] = "";
+	LightLock_Lock(&lk);
+	if (at < n) {
+		const char *p = strrchr(list[at], '/');
+		snprintf(name, sizeof name, "%s", p ? p + 1 : list[at]);
+	}
+	LightLock_Unlock(&lk);
+	char *dot = strrchr(name, '.');
+	if (dot) *dot = 0;
+	u32 p = hz ? played / hz : 0;
+	if (state == M_LOADING) snprintf(s, sz, "... %s", name);
+	else snprintf(s, sz, "%s %s %lu:%02lu", state == M_PAUSED ? "||" : ">", name, p / 60, p % 60);
+	return true;
+}
+
+void music_toggle(void) {
+	if (state == M_PLAYING || state == M_PAUSED) { state = state == M_PLAYING ? M_PAUSED : M_PLAYING; ndspChnSetPaused(0, state == M_PAUSED); }
+}
+
+void music_exit(void) {
+	if (!dsp_up) return;
+	quit = true;
+	threadJoin(th, U64_MAX);
+	threadFree(th);
+	unload();
+	ndspExit();
+	linearFree(pcm);
+	dsp_up = false;
+}
+
+// ---- Lua: bento.music.play(list[, i]) status() pause([on]) stop() skip(n) seek(seconds)
+static int m_play(lua_State *L) {
+	luaL_checktype(L, 1, LUA_TTABLE);
+	int k = luaL_optinteger(L, 2, 1) - 1, cnt = luaL_len(L, 1);
+	luaL_argcheck(L, k >= 0 && k < cnt, 2, "no such song");
+	if (!dsp_up) {
+		if (R_FAILED(ndspInit())) { luaL_pushfail(L); lua_pushstring(L, "no sound firmware: run DSP1 once (it saves sdmc:/3ds/dspfirm.cdc)"); return 2; }
+		ndspSetOutputMode(NDSP_OUTPUT_STEREO);
+		pcm = linearAlloc(NBUF * FRAMES * 2 * sizeof(s16));
+		for (int b = 0; b < NBUF; b++) wb[b].data_pcm16 = pcm + b * FRAMES * 2;
+		LightLock_Init(&lk);
+		s32 prio = 0x30;
+		svcGetThreadPriority(&prio, CUR_THREAD_HANDLE);
+		quit = false;
+		th = threadCreate(player, NULL, 128 * 1024, prio - 1, -2, false);   // above the UI: sound must not stutter
+		dsp_up = true;
+	}
+	char **nl = malloc(sizeof(char *) * cnt);
+	for (int i = 0; i < cnt; i++) { lua_geti(L, 1, i + 1); nl[i] = strdup(luaL_checkstring(L, -1)); lua_pop(L, 1); }
+	LightLock_Lock(&lk);
+	for (int i = 0; i < n; i++) free(list[i]);
+	free(list);
+	list = nl; n = cnt;
+	LightLock_Unlock(&lk);
+	seek = -1;
+	want = k;
+	lua_pushboolean(L, 1);
+	return 1;
+}
+
+static int m_status(lua_State *L) {
+	lua_newtable(L);
+	lua_pushstring(L, dsp_up && want >= 0 ? "loading" : STATE[state]);
+	lua_setfield(L, -2, "state");
+	if (dsp_up) {
+		LightLock_Lock(&lk);
+		if (at < n) { lua_pushstring(L, list[at]); lua_setfield(L, -2, "path"); }
+		LightLock_Unlock(&lk);
+	}
+	lua_pushinteger(L, at + 1); lua_setfield(L, -2, "index");
+	lua_pushinteger(L, n); lua_setfield(L, -2, "count");
+	lua_pushnumber(L, hz ? (double)played / hz : 0); lua_setfield(L, -2, "pos");
+	lua_pushnumber(L, hz ? (double)len / hz : 0); lua_setfield(L, -2, "len");
+	if (err[0]) { lua_pushstring(L, err); lua_setfield(L, -2, "err"); }
+	return 1;
+}
+
+static int m_pause(lua_State *L) {
+	if (lua_isnone(L, 1) || lua_toboolean(L, 1) != (state == M_PAUSED)) music_toggle();
+	return 0;
+}
+static int m_stop(lua_State *L) { (void)L; if (dsp_up) want = -2; return 0; }
+static int m_skip(lua_State *L) {
+	int k = at + luaL_checkinteger(L, 1);
+	if (dsp_up && state != M_STOPPED && k >= 0 && k < n) want = k;
+	return 0;
+}
+static int m_seek(lua_State *L) { lua_Number s = luaL_checknumber(L, 1); seek = s < 0 ? 0 : (int)s; return 0; }
+
+void music_open(lua_State *L) {   // bento.music, with the bento table on top of the stack
+	static const luaL_Reg F[] = { { "play", m_play }, { "status", m_status }, { "pause", m_pause }, { "stop", m_stop },
+		{ "skip", m_skip }, { "seek", m_seek }, { NULL, NULL } };
+	lua_newtable(L);
+	luaL_setfuncs(L, F, 0);
+	lua_setfield(L, -2, "music");
+}
