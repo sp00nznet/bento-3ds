@@ -13,6 +13,12 @@
 #include <sys/select.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#include <mbedtls/ctr_drbg.h>
+#include <mbedtls/entropy.h>
+#include <mbedtls/error.h>
+#include <mbedtls/net_sockets.h>
+#include <mbedtls/sha256.h>
+#include <mbedtls/ssl.h>
 #include "lauxlib.h"
 #include "lua.h"
 
@@ -206,7 +212,12 @@ static int w_top(lua_State *L) {   // w:top(i) scrolls line i to the top; w:top(
 }
 
 static int w_title(lua_State *L) { CHECK_W(L); if (w->open) wm_title(w->win, "%s", luaL_checkstring(L, 2)); return 0; }
-static int w_status(lua_State *L) { CHECK_W(L); snprintf(w->status, sizeof w->status, "%s", luaL_optstring(L, 2, "")); return 0; }
+static int w_status(lua_State *L) {
+	CHECK_W(L);
+	snprintf(w->status, sizeof w->status, "%s", luaL_optstring(L, 2, ""));
+	if (bento_trace && w->status[0]) blog("= %s", w->status);
+	return 0;
+}
 
 static int w_prompt(lua_State *L) {   // w:prompt("> ") shows an input line; w:prompt(nil) hides it
 	CHECK_W(L);
@@ -264,18 +275,87 @@ static const luaL_Reg WIN_METHODS[] = { { "add", w_add }, { "set", w_set }, { "c
 	{ "top", w_top }, { "title", w_title }, { "status", w_status }, { "prompt", w_prompt }, { "wait", w_wait },
 	{ "close", w_close }, { NULL, NULL } };
 
-// ---------------------------------------------------------------- TCP
+// ---------------------------------------------------------------- TCP and TLS
 // bento.tcp(host, port) connects (on a thread: name lookup and connect block); c:send(s), c:recv([ms]) and c:close().
 // recv returns what has arrived, waiting for something; recv(ms) gives up after ms with ""; nil, "closed" at the end.
+// bento.tls(host, port) is the same, encrypted. It does not check the certificate against any authority: the app
+// gets c:fingerprint() (SHA-256 of the server's certificate) to remember and compare, trust on first use.
 typedef struct {
 	int fd;
-	char host[128], err[192];
+	char host[128], err[192], fp[65];
 	int port;
 	volatile bool done;
 	Thread t;
 	lua_Integer deadline;
 	size_t sent;
+	bool tls, tls_up;   // wanted / contexts live (to free)
+	mbedtls_ssl_context ssl;
+	mbedtls_ssl_config conf;
+	mbedtls_ctr_drbg_context drbg;
+	mbedtls_entropy_context ent;
 } Tcp;
+
+static int bio_send(void *ctx, const unsigned char *b, size_t n) {
+	int r = send(((Tcp *)ctx)->fd, b, n, 0);
+	if (r >= 0) return r;
+	return errno == EAGAIN || errno == EWOULDBLOCK ? MBEDTLS_ERR_SSL_WANT_WRITE : MBEDTLS_ERR_NET_SEND_FAILED;
+}
+
+static int bio_recv(void *ctx, unsigned char *b, size_t n) {
+	int r = recv(((Tcp *)ctx)->fd, b, n, 0);
+	if (r >= 0) return r;
+	return errno == EAGAIN || errno == EWOULDBLOCK ? MBEDTLS_ERR_SSL_WANT_READ : MBEDTLS_ERR_NET_RECV_FAILED;
+}
+
+static void tls_free(Tcp *c) {
+	if (!c->tls_up) return;
+	mbedtls_ssl_free(&c->ssl);
+	mbedtls_ssl_config_free(&c->conf);
+	mbedtls_ctr_drbg_free(&c->drbg);
+	mbedtls_entropy_free(&c->ent);
+	c->tls_up = false;
+}
+
+static bool tls_handshake(Tcp *c) {   // on the connect thread, the socket already non-blocking
+	mbedtls_ssl_init(&c->ssl);
+	mbedtls_ssl_config_init(&c->conf);
+	mbedtls_ctr_drbg_init(&c->drbg);
+	mbedtls_entropy_init(&c->ent);
+	c->tls_up = true;
+	int r = mbedtls_ctr_drbg_seed(&c->drbg, mbedtls_entropy_func, &c->ent, (const unsigned char *)"bento", 5);
+	if (!r) r = mbedtls_ssl_config_defaults(&c->conf, MBEDTLS_SSL_IS_CLIENT, MBEDTLS_SSL_TRANSPORT_STREAM, MBEDTLS_SSL_PRESET_DEFAULT);
+	if (!r) {
+		mbedtls_ssl_conf_authmode(&c->conf, MBEDTLS_SSL_VERIFY_NONE);   // see c:fingerprint()
+		mbedtls_ssl_conf_rng(&c->conf, mbedtls_ctr_drbg_random, &c->drbg);
+		r = mbedtls_ssl_setup(&c->ssl, &c->conf);
+	}
+	if (!r) r = mbedtls_ssl_set_hostname(&c->ssl, c->host);
+	if (!r) {
+		mbedtls_ssl_set_bio(&c->ssl, c, bio_send, bio_recv, NULL);
+		u64 until = osGetTime() + 15000;
+		while ((r = mbedtls_ssl_handshake(&c->ssl)) == MBEDTLS_ERR_SSL_WANT_READ || r == MBEDTLS_ERR_SSL_WANT_WRITE) {
+			if (osGetTime() > until) { snprintf(c->err, sizeof c->err, "%s: TLS handshake timed out", c->host); return false; }
+			fd_set fs;
+			FD_ZERO(&fs);
+			FD_SET(c->fd, &fs);
+			struct timeval tv = { 0, 100000 };
+			select(c->fd + 1, r == MBEDTLS_ERR_SSL_WANT_READ ? &fs : NULL, r == MBEDTLS_ERR_SSL_WANT_WRITE ? &fs : NULL, NULL, &tv);
+		}
+	}
+	if (r) {
+		char e[100];
+		mbedtls_strerror(r, e, sizeof e);
+		snprintf(c->err, sizeof c->err, "%s: TLS: %s", c->host, e);
+		return false;
+	}
+	const mbedtls_x509_crt *crt = mbedtls_ssl_get_peer_cert(&c->ssl);
+	if (crt) {
+		unsigned char h[32];
+		mbedtls_sha256_ret(crt->raw.p, crt->raw.len, h, 0);
+		for (int i = 0; i < 32; i++) sprintf(c->fp + i * 2, "%02x", h[i]);
+	}
+	return true;
+}
 
 static void connect_fn(void *a) {
 	Tcp *c = a;
@@ -303,6 +383,7 @@ static void connect_fn(void *a) {
 	}
 	if (r < 0) { snprintf(c->err, sizeof c->err, "%s:%d: %s", c->host, c->port, strerror(errno)); close(fd); fd = -1; }
 	c->fd = fd;
+	if (fd >= 0 && c->tls && !tls_handshake(c)) { tls_free(c); close(fd); c->fd = -1; }
 	c->done = true;
 }
 
@@ -320,7 +401,7 @@ static int tcp_connect_k(lua_State *L, int status, lua_KContext ctx) {
 	return 1;   // the userdata, on top
 }
 
-static int tcp_new(lua_State *L) {
+static int tcp_open(lua_State *L, bool tls) {
 	const char *host = luaL_checkstring(L, 1);
 	int port = luaL_checkinteger(L, 2);
 	Tcp *c = lua_newuserdatauv(L, sizeof(Tcp), 0);
@@ -328,13 +409,18 @@ static int tcp_new(lua_State *L) {
 	c->fd = -1;
 	snprintf(c->host, sizeof c->host, "%s", host);
 	c->port = port;
+	c->tls = tls;
 	luaL_setmetatable(L, "bento.tcp");
 	s32 prio = 0x30;
 	svcGetThreadPriority(&prio, CUR_THREAD_HANDLE);
-	c->t = threadCreate(connect_fn, c, 32 * 1024, prio + 1, -2, false);
+	c->t = threadCreate(connect_fn, c, 64 * 1024, prio + 1, -2, false);   // a TLS handshake wants the stack
 	if (!c->t) { luaL_pushfail(L); lua_pushstring(L, "can't start a thread"); return 2; }
 	return tcp_connect_k(L, 0, 0);
 }
+
+static int tcp_new(lua_State *L) { return tcp_open(L, false); }
+static int tls_new(lua_State *L) { return tcp_open(L, true); }
+static int tcp_fingerprint(lua_State *L) { CHECK_C(L); if (c->fp[0]) lua_pushstring(L, c->fp); else lua_pushnil(L); return 1; }
 
 static int recv_k(lua_State *L, int status, lua_KContext ctx) {
 	(void)status; (void)ctx;
@@ -342,9 +428,10 @@ static int recv_k(lua_State *L, int status, lua_KContext ctx) {
 	if (shell_stopping(L)) return luaL_error(L, "interrupted");
 	if (c->fd < 0) { lua_pushnil(L); lua_pushstring(L, "closed"); return 2; }
 	char buf[4096];
-	int n = recv(c->fd, buf, sizeof buf, 0);
+	int n = c->tls_up ? mbedtls_ssl_read(&c->ssl, (unsigned char *)buf, sizeof buf) : recv(c->fd, buf, sizeof buf, 0);
 	if (n > 0) { lua_pushlstring(L, buf, n); return 1; }
-	if (n == 0 || (errno != EAGAIN && errno != EWOULDBLOCK)) { close(c->fd); c->fd = -1; lua_pushnil(L); lua_pushstring(L, "closed"); return 2; }
+	bool again = c->tls_up ? n == MBEDTLS_ERR_SSL_WANT_READ || n == MBEDTLS_ERR_SSL_WANT_WRITE : n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK);
+	if (!again) { tls_free(c); close(c->fd); c->fd = -1; lua_pushnil(L); lua_pushstring(L, "closed"); return 2; }
 	if (c->deadline && (lua_Integer)osGetTime() >= c->deadline) { lua_pushliteral(L, ""); return 1; }
 	if (!lua_isyieldable(L)) { svcSleepThread(16000000); return recv_k(L, 0, 0); }
 	return lua_yieldk(L, 0, 0, recv_k);
@@ -365,12 +452,13 @@ static int send_k(lua_State *L, int status, lua_KContext ctx) {
 	const char *s = luaL_checklstring(L, 2, &len);
 	while (c->fd >= 0 && c->sent < len) {
 		if (shell_stopping(L)) return luaL_error(L, "interrupted");
-		int n = send(c->fd, s + c->sent, len - c->sent, 0);
+		int n = c->tls_up ? mbedtls_ssl_write(&c->ssl, (const unsigned char *)s + c->sent, len - c->sent) : send(c->fd, s + c->sent, len - c->sent, 0);
 		if (n > 0) { c->sent += n; continue; }
-		if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+		if (c->tls_up ? n == MBEDTLS_ERR_SSL_WANT_READ || n == MBEDTLS_ERR_SSL_WANT_WRITE : n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
 			if (!lua_isyieldable(L)) { svcSleepThread(16000000); continue; }
 			return lua_yieldk(L, 0, 0, send_k);
 		}
+		tls_free(c);
 		close(c->fd);
 		c->fd = -1;
 	}
@@ -384,12 +472,15 @@ static int tcp_send(lua_State *L) { CHECK_C(L); luaL_checkstring(L, 2); lua_sett
 static int tcp_close(lua_State *L) {
 	CHECK_C(L);
 	if (c->t) { threadJoin(c->t, U64_MAX); threadFree(c->t); c->t = NULL; }   // a connect still running
+	if (c->tls_up && c->fd >= 0) mbedtls_ssl_close_notify(&c->ssl);   // best effort; non-blocking
+	tls_free(c);
 	if (c->fd >= 0) close(c->fd);
 	c->fd = -1;
 	return 0;
 }
 
-static const luaL_Reg TCP_METHODS[] = { { "send", tcp_send }, { "recv", tcp_recv }, { "close", tcp_close }, { NULL, NULL } };
+static const luaL_Reg TCP_METHODS[] = { { "send", tcp_send }, { "recv", tcp_recv }, { "close", tcp_close },
+	{ "fingerprint", tcp_fingerprint }, { NULL, NULL } };
 
 static void methods(lua_State *L, const char *name, const luaL_Reg *m, lua_CFunction gc) {
 	luaL_newmetatable(L, name);
@@ -408,6 +499,8 @@ void bentolib_open(lua_State *L) {   // with the bento table on top of the stack
 	lua_setfield(L, -2, "window");
 	lua_pushcfunction(L, tcp_new);
 	lua_setfield(L, -2, "tcp");
+	lua_pushcfunction(L, tls_new);
+	lua_setfield(L, -2, "tls");
 	luaL_getmetatable(L, "bento.win");   // so the prelude can add Lua methods (w:input)
 	lua_getfield(L, -1, "__index");
 	lua_setfield(L, -3, "_win");

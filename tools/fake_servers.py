@@ -62,13 +62,71 @@ class Irc(socketserver.StreamRequestHandler):
                 return
 
 
+GEM_HOME = ("# Test capsule\nWelcome to the fake Gemini.\n=> /page A page\n=> /ask Ask me\n=> /redir Redirected\n"
+            f"=> gopher://{H}:7070/ Gopher hole\n```\npre text\n```\n* item\n> quote\n")
+
+
+def gemini_answer(url):
+    path = url.split("://", 1)[-1].split("/", 1)
+    path = "/" + (path[1] if len(path) > 1 else "")
+    if path == "/":
+        return "20 text/gemini\r\n" + GEM_HOME
+    if path == "/page":
+        return "20 text/gemini\r\nThis is the page.\n=> / Home\n"
+    if path == "/ask":
+        return "10 Your name\r\n"
+    if path.startswith("/ask?"):
+        return f"20 text/gemini\r\nHello, {path[5:]}!\n"
+    if path == "/redir":
+        return "31 /page\r\n"
+    return "51 Not found\r\n"
+
+
+class Gemini(socketserver.StreamRequestHandler):
+    def handle(self):
+        url = self.rfile.readline().decode(errors="replace").rstrip("\r\n")
+        self.wfile.write(gemini_answer(url).encode())
+
+
 class Server(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
     daemon_threads = True
 
 
+class TlsServer(Server):
+    def __init__(self, addr, handler, cert, key):
+        import ssl
+        super().__init__(addr, handler)
+        self.ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        self.ctx.load_cert_chain(cert, key)
+
+    def get_request(self):
+        sock, addr = super().get_request()
+        return self.ctx.wrap_socket(sock, server_side=True), addr
+
+
+def make_cert(base):
+    """A self-signed certificate (openssl, as Git Bash has it); returns cert, key and the SHA-256 of its DER."""
+    import hashlib
+    import ssl
+    import subprocess
+    cert, key = f"{base}.crt", f"{base}.key"
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert,
+                    "-days", "2", "-subj", "/CN=127.0.0.1"], check=True, capture_output=True)
+    der = ssl.PEM_cert_to_DER_cert(open(cert).read())
+    return cert, key, hashlib.sha256(der).hexdigest()
+
+
 if __name__ == "__main__":
+    import os
     open(LOG, "w").close()
     for port, handler in ((7070, Gopher), (6667, Irc)):
         threading.Thread(target=Server((H, port), handler).serve_forever, daemon=True).start()
+    # two Gemini capsules with their own certificates: 1965 for a normal visit, 1966 for "the certificate changed"
+    fps = []
+    for port in (1965, 1966):
+        cert, key, fp = make_cert(os.path.join(os.path.dirname(os.path.abspath(LOG)), f"gem{port}"))
+        fps.append(f"{port} {fp}")
+        threading.Thread(target=TlsServer((H, port), Gemini, cert, key).serve_forever, daemon=True).start()
+    open(LOG + ".fingerprints", "w").write("\n".join(fps) + "\n")
     threading.Event().wait()

@@ -305,6 +305,67 @@ NET_EXPECT = [
 NET_SERVER_EXPECT = [r"^NICK tester$", r"^PONG :fake-ping$", r"^JOIN #bento$", r"^PRIVMSG #bento :hello$",
                      r"^PRIVMSG #bento :\x01ACTION waves\x01$", r"^QUIT :bye$"]
 
+# TLS and Gemini against tools/fake_servers.py: gemtext, input (10), a redirect (31), trust on first use for
+# 127.0.0.1, and 127.0.0.1:1966 seeded with a wrong fingerprint: refused on Esc, then accepted with "yes".
+GEMINI = r"""wait 1000
+tap 265 54
+wait 300
+type gemini gemini://127.0.0.1/
+key Enter
+wait 3000
+shot gem-home
+button DOWN
+button A
+wait 2000
+type bento
+key Enter
+wait 2500
+shot gem-ask
+button B
+wait 300
+button DOWN
+button A
+wait 3000
+shot gem-redir
+button X
+idle
+type gemini gemini://127.0.0.1:1966/
+key Enter
+wait 3000
+key Esc
+wait 500
+shot gem-refused
+button X
+idle
+type gemini gemini://127.0.0.1:1966/
+key Enter
+wait 3000
+type yes
+key Enter
+wait 3000
+shot gem-accepted
+button X
+idle
+button START
+tap 265 166
+"""
+GEMINI_EXPECT = [
+    r"\+ Test capsule",
+    r"\+ > A page",
+    r"\+ ~ Gopher hole",
+    r"\+ pre text",
+    r"\+ - item",
+    r"\+ \| quote",
+    r"= first visit: remembered 127\.0\.0\.1's certificate",
+    r"\+ Hello, bento!",
+    r"\+ This is the page\.",
+    r"shot gem-redir \(3 windows, top: Gemini - 127\.0\.0\.1/page ",
+    r"= error: certificate changed; not trusted",
+    r"shot gem-accepted \(3 windows, top: Gemini - 127\.0\.0\.1:1966/ ",
+    r"launch Exit",
+    r"\d quit$",
+]
+
 PKG_EXPECT = [
     r"\| from http://127\.0\.0\.1:8399/\.bento-pkgs$",
     r"\| life +1\.0 +Conway",
@@ -357,7 +418,7 @@ def instance():
     (user / "config" / "qt-config.ini").write_text(ini, encoding="utf-8")
     d = user / "sdmc" / "3ds" / "bento"
     d.mkdir(parents=True, exist_ok=True)
-    for left in ("apps", "data", "notes.txt", "hello.txt"):   # each run starts clean (pkg_setup seeds its own)
+    for left in ("apps", "data", "notes.txt", "hello.txt", "fake.3dsx"):   # each run starts clean (pkg_setup seeds its own)
         if (d / left).is_dir():
             shutil.rmtree(d / left)
         else:
@@ -367,17 +428,20 @@ def instance():
     return d
 
 
-def net_setup(d):
-    """gopher and irc installed straight from pkgs/, a fake .3dsx to launch, and the fake servers running."""
+def net_setup(d, names=("gopher", "irc", "todo")):
+    """Packages installed straight from pkgs/, a fake .3dsx to launch, and the fake servers running."""
     import tempfile
-    for name in ("gopher", "irc", "todo"):
+    for name in names:
         dst = d / "apps" / name
         shutil.copytree(HERE / "pkgs" / name, dst, ignore=shutil.ignore_patterns("PKG"))
         (dst / "VERSION").write_text("test\n")
     (d / "fake.3dsx").write_bytes(b"3DSX not really")
     log = Path(tempfile.mkdtemp(prefix="bento-net-")) / "irc.log"
     proc = subprocess.Popen([sys.executable, str(HERE / "tools" / "fake_servers.py"), str(log)])
-    time.sleep(1)
+    for _ in range(50):   # the certificates take a moment
+        if Path(str(log) + ".fingerprints").exists():
+            break
+        time.sleep(0.2)
     return proc, log
 
 
@@ -434,7 +498,7 @@ def from_bmp(bmp, png):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("mode", choices=["tour", "shell", "pkg", "net", "title", "script"])
+    ap.add_argument("mode", choices=["tour", "shell", "pkg", "net", "gemini", "title", "script"])
     ap.add_argument("--script", help="script mode: an autopilot file to run (no checks)")
     ap.add_argument("--secs", type=int, default=120)
     ap.add_argument("--build", default=str(HERE / "bento.3dsx"))
@@ -444,13 +508,18 @@ def main():
     if a.mode == "title":
         auto.unlink(missing_ok=True)
     else:
-        auto.write_text(Path(a.script).read_text() if a.mode == "script" else {"tour": TOUR, "shell": SHELL, "pkg": PKG, "net": NET}[a.mode])
+        auto.write_text(Path(a.script).read_text() if a.mode == "script" else {"tour": TOUR, "shell": SHELL, "pkg": PKG, "net": NET, "gemini": GEMINI}[a.mode])
     server = None
     irc_log = None
     if a.mode == "pkg":
         server = pkg_setup(d)
     if a.mode == "net":
         server, irc_log = net_setup(d)
+    if a.mode == "gemini":
+        server, irc_log = net_setup(d, ("gemini",))
+        kh = d / "data" / "gemini"
+        kh.mkdir(parents=True, exist_ok=True)
+        (kh / "known_hosts").write_text("127.0.0.1:1966 " + "ab" * 32 + chr(10))   # CRLF on Windows, on purpose
     log = d / "log.txt"
     log.unlink(missing_ok=True)
     shots = HERE / "docs" / "screenshots"
@@ -489,8 +558,14 @@ def main():
         (d / junk).unlink(missing_ok=True)
     if (d / "t").is_dir():
         (d / "t").rmdir()
-    missing = [e for e in {"tour": EXPECT, "shell": SHELL_EXPECT, "pkg": PKG_EXPECT, "net": NET_EXPECT}[a.mode] if not re.search(e, text, re.M | re.S)]
-    if irc_log:
+    missing = [e for e in {"tour": EXPECT, "shell": SHELL_EXPECT, "pkg": PKG_EXPECT, "net": NET_EXPECT, "gemini": GEMINI_EXPECT}[a.mode] if not re.search(e, text, re.M | re.S)]
+    if a.mode == "gemini":   # what BENTO remembered must be the servers' real certificates
+        real = dict(l.split() for l in Path(str(irc_log) + ".fingerprints").read_text().splitlines())
+        kh = (d / "data" / "gemini" / "known_hosts").read_text() if (d / "data" / "gemini" / "known_hosts").exists() else ""
+        for host, port in (("127.0.0.1", "1965"), ("127.0.0.1:1966", "1966")):
+            if f"{host} {real[port]}" not in kh:
+                missing.append(f"known_hosts lacks the real fingerprint for {host}")
+    if irc_log and a.mode == "net":
         got = irc_log.read_text(errors="replace") if irc_log.exists() else ""
         missing += [f"irc server never got {e}" for e in NET_SERVER_EXPECT if not re.search(e, got, re.M)]
         (d / "fake.3dsx").unlink(missing_ok=True)

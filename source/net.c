@@ -12,6 +12,7 @@
 
 void net_init(void) {
 	httpcInit(0);
+	sslcInit(0);   // mbedtls's random numbers come from the SSL service (sslcGenerateRandomData)
 	u32 *buf = memalign(0x1000, 0x100000);   // ponytail: 1 MB for the socket service (libnfs), the usual homebrew size
 	if (buf && R_FAILED(socInit(buf, 0x100000))) free(buf);
 }

@@ -380,6 +380,7 @@ int main(void) {
 	C3D_Fini();
 	socExit();
 	httpcExit();
+	sslcExit();
 	ptmuExit();
 	cfguExit();
 	gfxExit();
