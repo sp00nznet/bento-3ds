@@ -73,7 +73,7 @@ void ui_want_keys(void) { set_panel(P_KEYS); }
 
 // ---- launching a .3dsx: Luma3DS's homebrew loader (the "hb:ldr" port) is told the file and its argv, then BENTO
 // restarts its own title, which the loader turns into that program, as the Homebrew Launcher does. Not in Azahar.
-static char launch_path[256];
+static char launch_path[256], self_path[256] = "sdmc:/3ds/bento.3dsx";   // ours, from argv[0] when the loader gives one
 
 static Result hbldr_buf(Handle h, u32 cmd, const void *buf, u32 size) {
 	u32 *c = getThreadCommandBuffer();
@@ -84,7 +84,7 @@ static Result hbldr_buf(Handle h, u32 cmd, const void *buf, u32 size) {
 	return R_SUCCEEDED(r) ? (Result)c[1] : r;
 }
 
-static bool launch_check(const char *path, char *err, size_t n) {
+static bool launch_check(const char *path, bool back, char *err, size_t n) {
 	struct stat st;
 	size_t l = strlen(path);
 	if (l < 6 || strcasecmp(path + l - 5, ".3dsx") || stat(path, &st)) { snprintf(err, n, "not a .3dsx: %s", path); return false; }
@@ -94,8 +94,9 @@ static bool launch_check(const char *path, char *err, size_t n) {
 	if (R_FAILED(svcConnectToPort(&h, "hb:ldr"))) { snprintf(err, n, "launching needs Luma3DS's homebrew loader (not in an emulator)"); return false; }
 	static u32 argv[0x400 / 4];   // the Homebrew Launcher's layout: argc, then the strings one after another
 	memset(argv, 0, sizeof argv);
-	argv[0] = 1;
-	snprintf((char *)&argv[1], sizeof argv - 4, "%s", path);
+	argv[0] = back ? 2 : 1;   // back: our own path as argv[1], so a program that knows it can start BENTO again
+	int l1 = snprintf((char *)&argv[1], sizeof argv - 4, "%s", path);
+	if (back) snprintf((char *)&argv[1] + l1 + 1, sizeof argv - 5 - l1, "%s", self_path);
 	const char *target = strncmp(path, "sdmc:", 5) ? path : path + 5;
 	Result r = hbldr_buf(h, 2, target, strlen(target) + 1);
 	if (R_SUCCEEDED(r)) r = hbldr_buf(h, 3, argv, sizeof argv);
@@ -106,8 +107,8 @@ static bool launch_check(const char *path, char *err, size_t n) {
 	return true;
 }
 
-bool ui_launch(const char *path, char *err, size_t n) {
-	if (launch_check(path, err, n)) return true;
+bool ui_launch(const char *path, bool back, char *err, size_t n) {
+	if (launch_check(path, back, err, n)) return true;
 	blog("launch refused: %s", err);
 	return false;
 }
@@ -385,8 +386,9 @@ static void auto_step(void) {
 	else if (!strcmp(cmd, "quit")) quit_now = true;
 }
 
-int main(void) {
+int main(int argc, char **argv) {
 	u64 t0 = osGetTime();
+	if (argc > 0 && strstr(argv[0], ".3dsx")) snprintf(self_path, sizeof self_path, "%s", argv[0]);
 	gfxInitDefault();
 	osSetSpeedupEnable(true);
 	cfguInit();

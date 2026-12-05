@@ -101,7 +101,7 @@ static int l_cols(lua_State *L) { lua_pushinteger(L, SH(L)->win ? wcols(SH(L)->w
 static int l_clear(lua_State *L) { Sh *s = SH(L); while (s->nout) free(s->out[--s->nout]); return 0; }
 static int l_launch(lua_State *L) {
 	char err[96];
-	if (!ui_launch(luaL_checkstring(L, 1), err, sizeof err)) { lua_pushstring(L, err); return lua_error(L); }   // no position: it's for people
+	if (!ui_launch(luaL_checkstring(L, 1), lua_toboolean(L, 2), err, sizeof err)) { lua_pushstring(L, err); return lua_error(L); }   // no position: it's for people
 	return 0;
 }
 static int l_start(lua_State *L) {

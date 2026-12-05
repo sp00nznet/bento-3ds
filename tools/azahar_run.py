@@ -210,6 +210,13 @@ type life
 key Enter
 idle
 shot pkg-end
+type pkg install nedflix
+key Enter
+idle
+type nedflix 10.0.0.9:3000 tok
+key Enter
+idle
+shot nedflix
 button START
 tap 265 166
 """
@@ -773,6 +780,8 @@ PKG_EXPECT = [
     r"\| removed life",
     r"\| todo +1\.0$",
     r"\| sdmc:/> life\n[^|]*\| life: no such command",
+    r"\| nedflix 1\.0 installed",
+    r"\| saved sdmc:/3ds/nedflix\.cfg\n[^|]*\| starting Nedflix \.\.\.\n[^|]*\| launching needs Luma3DS's homebrew loader",
     r"launch Exit",
     r"\d quit$",
 ]

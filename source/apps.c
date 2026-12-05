@@ -121,7 +121,7 @@ static void files_key(Win *w, int k) {
 		if (!f->e[f->sel].dir && pl > 5 && !strcasecmp(p + pl - 5, ".3dsx")) {   // launching closes BENTO: ask once
 			if (f->arm != f->sel + 1) { f->arm = f->sel + 1; snprintf(f->info, sizeof f->info, "A again starts it; BENTO closes"); f->info_for = f->sel; break; }
 			char err[96];
-			if (!ui_launch(p, err, sizeof err)) { snprintf(f->info, sizeof f->info, "%.47s", err); f->info_for = f->sel; }
+			if (!ui_launch(p, false, err, sizeof err)) { snprintf(f->info, sizeof f->info, "%.47s", err); f->info_for = f->sel; }
 			f->arm = 0;
 			break;
 		}

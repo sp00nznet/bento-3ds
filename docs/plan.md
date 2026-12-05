@@ -28,7 +28,9 @@ not a new kernel (path C) or a Linux distro (path A; linux-3ds still lacks a dep
    The Editor wraps long lines (Ctrl+W: sideways), for prose. *0.8.1*, after the first hardware run (New 2DS XL:
    launching a .3dsx works): the MUSIC panel (seek bar, buttons, volume with a limiter), fonts parsed without sscanf
    (1.3 s of a 1.6 s start in Azahar), and timings in log.txt (start steps, each command and fetch, slow frames and
-   the script line a stall was on) to find the 30-70 s freezes the hardware showed while creating files.
+   the script line a stall was on) to find the 30-70 s freezes the hardware showed while creating files (boot went
+   from 70 s to 1-3 s on the hardware). *0.8.2*: the `nedflix` package (the Nedflix player's .3dsx, launched with
+   BENTO's path as argv[1]; Nedflix starts BENTO again when you quit it).
 
 Later, when it should sit on the HOME Menu: a CIA build (makerom, as bone did) with a banner.
 

@@ -4,7 +4,7 @@
     python tools/pkg_publish.py todo          just one
     python tools/pkg_publish.py --share DIR   to another share root (the Azahar test uses a temp folder)
 
-A package is pkgs/<name>/ with a PKG file (version=, about=) and its files (main.lua runs when you type the name).
+A package is pkgs/<name>/ with a PKG file (version=, about=, any bundle=<path> lines) and its files (main.lua runs when you type the name).
 On the share it becomes <share>/.bento-pkgs/<name>/<version>/ (the files, PKG, and a MANIFEST of what to install),
 and <share>/.bento-pkgs/index.txt lists the newest version of each: name<TAB>version<TAB>about.
 The dot keeps the folder out of PULLDOWN's game list (it skips hidden names over NFS, and build.sh's index.json skips them).
@@ -44,6 +44,14 @@ def publish(src, root):
     if dst.exists():
         shutil.rmtree(dst)   # a republished version replaces the old copy whole
     shutil.copytree(src, dst)
+    # bundle=<path>: a file built elsewhere (another repo's .3dsx), relative to the package folder, copied in by name
+    for l in (src / "PKG").read_text(encoding="utf-8").splitlines():
+        if l.startswith("bundle="):
+            f = (src / l[7:].strip()).resolve()
+            if not f.is_file():
+                sys.exit(f"{name}: bundle {f} is not built")
+            shutil.copy2(f, dst / f.name)
+            files.append(f.name)
     (dst / "MANIFEST").write_text("".join(f + "\n" for f in files), encoding="utf-8", newline="\n")
     print(f"{name} {ver}: {len(files)} files -> {dst}")
 

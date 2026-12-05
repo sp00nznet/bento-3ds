@@ -41,6 +41,9 @@ the GPU and sleep keep working.
     `c` commits it: the commit goes into an outbox first and is sent through GitHub's Contents API (one `PUT`, no
     git) when it can be, so a commit made offline lands on the next `s`. A file changed on GitHub too is a
     conflict that waits: `o` commits yours over it, `t` takes theirs and keeps yours as `NAME.mine`.
+  - `nedflix [server:port token]` (0.8.2, New 3DS only): starts the Nedflix player (its own .3dsx, in the package),
+    after saving `sdmc:/3ds/nedflix.cfg` when given the server and its LAN_TOKEN. BENTO closes, and Nedflix starts
+    BENTO again when you quit it: `bento.launch(path, true)` passes BENTO's path as the program's argv[1].
 - **Music (0.6):** `music [folder | file | list.m3u]` (a package) plays MP3 and Ogg Vorbis from the SD card
   (default `sdmc:/music`), or from the share through an `.m3u` of `nfs://` or `http://` URLs. A plays from the picked
   song to the end of the folder. Songs stream as they play, so length doesn't matter (an hour's podcast is fine);
@@ -98,6 +101,7 @@ and the shell commands all work. `python tools/pkg_publish.py` puts every packag
 index; `python tools/pkg_publish.py todo` does one. Bump `version=` to ship an update: `pkg update` picks it up.
 Examples: `pkgs/todo`, `pkgs/life`, and with windows and the network, `pkgs/gopher`, `pkgs/gemini`, `pkgs/irc`,
 `pkgs/vnc`, `pkgs/music`, `pkgs/comics`, `pkgs/books`, `pkgs/deadzone`, `pkgs/octoquill`.
+A `bundle=<path>` line in PKG copies in a file built elsewhere (`pkgs/nedflix` takes nedflix.3dsx from the Nedflix repo).
 
 What a package can call, besides Lua's own libraries and the shell commands:
 
@@ -135,7 +139,7 @@ What a package can call, besides Lua's own libraries and the shell commands:
 | `bento.music.status()` | `{state, path, index, count, pos, len, err}`; state is stopped, loading, playing or paused; pos and len in seconds |
 | `bento.music.pause([on])`, `stop()`, `skip(n)`, `seek(s)` | pause (or toggle), stop, move n songs, jump to s seconds |
 | `bento.music.volume([percent])` | the volume, 25 to 400; sets it when given |
-| `sleep(ms)`, `bento.launch(path)`, `APP.dir`, `APP.data`, `arg` | |
+| `sleep(ms)`, `bento.launch(path [, back])`, `APP.dir`, `APP.data`, `arg` | |
 
 Everything that waits yields to the desktop; nothing blocks it.
 

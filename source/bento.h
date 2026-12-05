@@ -7,7 +7,7 @@
 #include <stdbool.h>
 #include "font.h"
 
-#define BENTO_VER "0.8.1"
+#define BENTO_VER "0.8.2"
 #define BENTO_DIR "sdmc:/3ds/bento"
 
 #define C_DESK      C2D_Color32(0x30, 0x3a, 0x40, 0xff)
@@ -122,5 +122,6 @@ FILE *net_open(const char *url, char *err, size_t errn, char **mem);   // a path
 // main.c
 void blog(const char *fmt, ...);            // log.txt (and BETA LINE)
 extern bool bento_trace;                    // the autopilot is on: shells copy their output to log.txt
-bool ui_launch(const char *path, char *err, size_t n);   // a .3dsx, through Luma's loader; BENTO ends this frame
+bool ui_launch(const char *path, bool back, char *err, size_t n);   // a .3dsx, through Luma's loader; BENTO ends this frame;
+                                                                  // back: BENTO's path goes as argv[1], for programs that return to it
 void ui_want_keys(void);                    // show the keyboard: a typing app just opened

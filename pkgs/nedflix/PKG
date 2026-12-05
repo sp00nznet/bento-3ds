@@ -1,0 +1,3 @@
+version=1.0
+about=watch your Nedflix library (New 3DS): nedflix [server:port token]
+bundle=../../../nedflix/3ds/nedflix.3dsx

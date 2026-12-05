@@ -67,7 +67,7 @@ function edit(p) B.edit(abs(p)) end
 function view(p) B.view(abs(p)) end
 function files(p) B.files(abs(p)) end
 function run(p) return dofile(abs(p)) end
-function launch(p) B.launch(abs(p)) end   -- a .3dsx; BENTO closes and it starts (needs Luma3DS)
+function launch(p, back) B.launch(abs(p), back) end   -- a .3dsx; BENTO closes and it starts (needs Luma3DS); back: BENTO's path as its argv[1]
 function clear() B.clear() end
 sleep = B.sleep
 
