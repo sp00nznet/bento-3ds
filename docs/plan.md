@@ -25,7 +25,10 @@ not a new kernel (path C) or a Linux distro (path A; linux-3ds still lacks a dep
    title, places kept) and **octoquill** (a GitHub repo mirrored on the card, edited in the Editor, committed through
    an outbox and the Contents API, conflicts resolved either way). http(s) moved from the system's HTTP service to
    libcurl (mbedtls): redirects, gzip and the TLS sites want now; bento.http for APIs, bento.download for big files.
-   The Editor wraps long lines (Ctrl+W: sideways), for prose.
+   The Editor wraps long lines (Ctrl+W: sideways), for prose. *0.8.1*, after the first hardware run (New 2DS XL:
+   launching a .3dsx works): the MUSIC panel (seek bar, buttons, volume with a limiter), fonts parsed without sscanf
+   (1.3 s of a 1.6 s start in Azahar), and timings in log.txt (start steps, each command and fetch, slow frames and
+   the script line a stall was on) to find the 30-70 s freezes the hardware showed while creating files.
 
 Later, when it should sit on the HOME Menu: a CIA build (makerom, as bone did) with a banner.
 

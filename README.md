@@ -45,8 +45,10 @@ the GPU and sleep keep working.
   (default `sdmc:/music`), or from the share through an `.m3u` of `nfs://` or `http://` URLs. A plays from the picked
   song to the end of the folder. Songs stream as they play, so length doesn't matter (an hour's podcast is fine);
   only an `http://` song is fetched whole first (32 MB at most). Left/Right skip, `[` `]` jump 10 s, space or A on the playing song pauses. The music
-  goes on when the window closes: the status bar shows the song and time, and the button at the taskbar's right end
-  pauses it. Needs the sound firmware every Luma setup should have: `sdmc:/3ds/dspfirm.cdc`, which DSP1 dumps once.
+  goes on when the window closes: the status bar shows the song and time, and the ♪ button at the taskbar's right end
+  brings up the **MUSIC panel** on the bottom screen (0.8.1; it also comes up when a song starts): a bar to tap or drag
+  to any place in the song, back / -15 s / pause / +30 s / next / stop, and volume (25-400%, 200% to start: the 3DS
+  speaker is quiet; a limiter keeps it from clipping; kept in `3ds/bento/volume`). Needs the sound firmware every Luma setup should have: `sdmc:/3ds/dspfirm.cdc`, which DSP1 dumps once.
 - **Apps (0.5):** the Apps tile lists installed packages; A starts one in the background, so no shell waits on it.
   `start <app> [args]` does the same from a shell. A background task that prints anything, or fails, gets a Shell
   window showing it when it ends.
@@ -132,6 +134,7 @@ What a package can call, besides Lua's own libraries and the shell commands:
 | `bento.music.play(list[, i[, from]])` | plays a list of songs (paths or URLs; MP3, Ogg) from song i on (from seconds into it), on its own thread; nil, why without the sound firmware |
 | `bento.music.status()` | `{state, path, index, count, pos, len, err}`; state is stopped, loading, playing or paused; pos and len in seconds |
 | `bento.music.pause([on])`, `stop()`, `skip(n)`, `seek(s)` | pause (or toggle), stop, move n songs, jump to s seconds |
+| `bento.music.volume([percent])` | the volume, 25 to 400; sets it when given |
 | `sleep(ms)`, `bento.launch(path)`, `APP.dir`, `APP.data`, `arg` | |
 
 Everything that waits yields to the desktop; nothing blocks it.

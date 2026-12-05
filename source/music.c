@@ -30,6 +30,8 @@ static char err[96];
 static int hz, ch;
 static Thread th;
 static bool dsp_up;
+static float vol = 2, glast = 1;   // vol: the gain the user picked (the 3DS speaker is quiet, podcasts quieter)
+#define VOL_FILE BENTO_DIR "/volume"
 
 static ndspWaveBuf wb[NBUF];
 static bool inflight[NBUF];
@@ -96,9 +98,26 @@ static bool load(int i) {
 	return true;
 }
 
+// louder than the file, never clipped: the gain drops at once to fit a loud buffer and comes back slowly
+// ponytail: a per-buffer limiter (0.1 s), ramped across the buffer; a real look-ahead one if it pumps
+static void gain(s16 *p, int n) {
+	int peak = 1;
+	for (int i = 0; i < n; i++) { int a = p[i] < 0 ? -p[i] : p[i]; if (a > peak) peak = a; }
+	float g = vol;
+	if (g * peak > 32767) g = 32767.0f / peak;
+	if (g > glast + 0.05f) g = glast + 0.05f;   // up by half a step a second at most
+	for (int i = 0; i < n; i++) {
+		int v = p[i] * (glast + (g - glast) * i / n);
+		p[i] = v > 32767 ? 32767 : v < -32768 ? -32768 : v;
+	}
+	glast = g;
+}
+
 static int decode(s16 *out) {   // frames
-	if (ogg) return stb_vorbis_get_samples_short_interleaved(ogg, 2, out, FRAMES * 2);
-	return mp3dec_ex_read(&mp3, out, FRAMES * ch) / ch;
+	int got = ogg ? stb_vorbis_get_samples_short_interleaved(ogg, 2, out, FRAMES * 2)
+		: (int)(mp3dec_ex_read(&mp3, out, FRAMES * ch) / ch);
+	if (got > 0) gain(out, got * (ogg ? 2 : ch));
+	return got;
 }
 
 static void player(void *arg) {
@@ -149,22 +168,52 @@ static void player(void *arg) {
 	}
 }
 
-// ---- for main.c: the status bar line and the taskbar button
-bool music_now(char *s, size_t sz) {
-	if (!dsp_up || state == M_STOPPED) return false;
-	char name[64] = "";
+// ---- for main.c: the status bar line, the taskbar button and the music panel
+static void song_name(char *name, size_t sz) {
+	name[0] = 0;
 	LightLock_Lock(&lk);
 	if (at < n) {
 		const char *p = strrchr(list[at], '/');
-		snprintf(name, sizeof name, "%s", p ? p + 1 : list[at]);
+		snprintf(name, sz, "%s", p ? p + 1 : list[at]);
 	}
 	LightLock_Unlock(&lk);
 	char *dot = strrchr(name, '.');
 	if (dot) *dot = 0;
+}
+
+bool music_now(char *s, size_t sz) {
+	if (!dsp_up || state == M_STOPPED) return false;
+	char name[64];
+	song_name(name, sizeof name);
 	u32 p = hz ? played / hz : 0;
 	if (state == M_LOADING) snprintf(s, sz, "... %s", name);
 	else snprintf(s, sz, "%s %s %lu:%02lu", state == M_PAUSED ? "||" : ">", name, p / 60, p % 60);
 	return true;
+}
+
+int music_info(char *name, size_t sz, float *pos, float *length, int *idx, int *cnt) {   // M_ state, 0 = stopped
+	if (!dsp_up || state == M_STOPPED) return 0;
+	song_name(name, sz);
+	*pos = hz ? (float)played / hz : 0;
+	*length = hz ? (float)len / hz : 0;
+	*idx = at + 1;
+	*cnt = n;
+	return want >= 0 ? M_LOADING : state;
+}
+
+void music_seek(float s) { seek = s < 0 ? 0 : (int)s; }
+void music_skip(int d) { int k = at + d; if (dsp_up && state != M_STOPPED && k >= 0 && k < n) want = k; }
+void music_stop(void) { if (dsp_up) want = -2; }
+
+float music_volume(float d) {   // change it by d (0: just ask); kept on the card
+	if (d) {
+		vol += d;
+		if (vol < 0.25f) vol = 0.25f;
+		if (vol > 4) vol = 4;
+		FILE *f = fopen(VOL_FILE, "w");
+		if (f) { fprintf(f, "%d\n", (int)(vol * 100 + 0.5f)); fclose(f); }
+	}
+	return vol;
 }
 
 void music_toggle(void) {
@@ -182,7 +231,7 @@ void music_exit(void) {
 	dsp_up = false;
 }
 
-// ---- Lua: bento.music.play(list[, i[, from seconds]]) status() pause([on]) stop() skip(n) seek(seconds)
+// ---- Lua: bento.music.play(list[, i[, from seconds]]) status() pause([on]) stop() skip(n) seek(seconds) volume([%])
 static int m_play(lua_State *L) {
 	luaL_checktype(L, 1, LUA_TTABLE);
 	int k = luaL_optinteger(L, 2, 1) - 1, cnt = luaL_len(L, 1);
@@ -190,6 +239,9 @@ static int m_play(lua_State *L) {
 	if (!dsp_up) {
 		if (R_FAILED(ndspInit())) { luaL_pushfail(L); lua_pushstring(L, "no sound firmware: run DSP1 once (it saves sdmc:/3ds/dspfirm.cdc)"); return 2; }
 		ndspSetOutputMode(NDSP_OUTPUT_STEREO);
+		FILE *f = fopen(VOL_FILE, "r");
+		int pc;
+		if (f) { if (fscanf(f, "%d", &pc) == 1 && pc >= 25 && pc <= 400) vol = pc / 100.0f; fclose(f); }
 		pcm = linearAlloc(NBUF * FRAMES * 2 * sizeof(s16));
 		for (int b = 0; b < NBUF; b++) wb[b].data_pcm16 = pcm + b * FRAMES * 2;
 		LightLock_Init(&lk);
@@ -234,17 +286,18 @@ static int m_pause(lua_State *L) {
 	if (lua_isnone(L, 1) || lua_toboolean(L, 1) != (state == M_PAUSED)) music_toggle();
 	return 0;
 }
-static int m_stop(lua_State *L) { (void)L; if (dsp_up) want = -2; return 0; }
-static int m_skip(lua_State *L) {
-	int k = at + luaL_checkinteger(L, 1);
-	if (dsp_up && state != M_STOPPED && k >= 0 && k < n) want = k;
-	return 0;
+static int m_stop(lua_State *L) { (void)L; music_stop(); return 0; }
+static int m_skip(lua_State *L) { music_skip(luaL_checkinteger(L, 1)); return 0; }
+static int m_seek(lua_State *L) { music_seek(luaL_checknumber(L, 1)); return 0; }
+static int m_volume(lua_State *L) {   // volume([percent]): the gain, 25 to 400
+	if (!lua_isnoneornil(L, 1)) music_volume(luaL_checknumber(L, 1) / 100 - vol);
+	lua_pushinteger(L, (int)(vol * 100 + 0.5f));
+	return 1;
 }
-static int m_seek(lua_State *L) { lua_Number s = luaL_checknumber(L, 1); seek = s < 0 ? 0 : (int)s; return 0; }
 
 void music_open(lua_State *L) {   // bento.music, with the bento table on top of the stack
 	static const luaL_Reg F[] = { { "play", m_play }, { "status", m_status }, { "pause", m_pause }, { "stop", m_stop },
-		{ "skip", m_skip }, { "seek", m_seek }, { NULL, NULL } };
+		{ "skip", m_skip }, { "seek", m_seek }, { "volume", m_volume }, { NULL, NULL } };
 	lua_newtable(L);
 	luaL_setfuncs(L, F, 0);
 	lua_setfield(L, -2, "music");

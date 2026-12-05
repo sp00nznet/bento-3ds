@@ -2,7 +2,8 @@
 -- the button at the taskbar's right end pauses it.
 --   music [folder | file | list.m3u | url]      (default: sdmc:/music, else the shell's folder)
 -- Up/Down pick, A plays from there on (A on the song that is playing pauses it), B goes up a folder,
--- Left/Right previous/next song. Keys: space pauses, [ and ] jump 10 s back and on, s stops, q closes.
+-- Left/Right previous/next song. Keys: space pauses, [ and ] jump 10 s back and on, - and + volume, s stops, q closes.
+-- The bottom screen's MUSIC panel (it comes up when a song starts) has the bar to seek with, the buttons and volume.
 -- An .m3u lists songs one a line (paths or http:// / nfs:// URLs, relative to the list), for songs on the share.
 local M = bento.music
 local w = bento.window('Music', 300, 180)
@@ -85,7 +86,7 @@ local function refresh()
   if mark and s.state ~= 'stopped' then w:set(mark, (s.state == 'paused' and '||' or '> ') .. name(s.path), 'sel') end
   marked = mark
   local st
-  if s.state == 'stopped' then st = s.err and ('error: ' .. s.err) or 'A plays   B up   Left/Right prev/next'
+  if s.state == 'stopped' then st = s.err and ('error: ' .. s.err) or 'A plays   B up   Left/Right prev/next   - + volume'
   elseif s.state == 'loading' then st = 'loading ' .. name(s.path or '') .. '...'
   else st = ('%s %s  %s / %s  (%d of %d)'):format(s.state == 'paused' and '||' or '>', name(s.path), clock(s.pos), clock(s.len), s.index, s.count) end
   if st ~= last_status then w:status(st) last_status = st end
@@ -107,6 +108,7 @@ while true do
   elseif k == 'right' then M.skip(1)
   elseif k == ' ' then M.pause()
   elseif k == '[' or k == ']' then local s = M.status() M.seek(s.pos + (k == '[' and -10 or 10))
+  elseif k == '-' or k == '+' or k == '=' then M.volume(M.volume() + (k == '-' and -25 or 25))   -- the MUSIC panel shows it
   elseif k == 's' then M.stop()
   elseif k == 'q' then w:close() break end
   refresh()

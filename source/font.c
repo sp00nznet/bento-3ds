@@ -22,7 +22,9 @@ static const char *next_line(const char *p, const char *end) {
 	return p < end ? p + 1 : end;
 }
 
+void blog(const char *fmt, ...);
 static void load(Font *f, const u8 *bdf, u32 size) {
+	u64 T = osGetTime();
 	const char *p = (const char *)bdf, *end = p + size;
 	int fbx = 0, fby = 0, fbw = 0, fbh = 0, count = 0;
 	// pass 1: header and the glyph count
@@ -54,7 +56,10 @@ static void load(Font *f, const u8 *bdf, u32 size) {
 		int bw = fbw, bh = fbh, bx = fbx, by = fby;
 		const char *q = ents[i].at;
 		for (; q < end && strncmp(q, "BITMAP", 6); q = next_line(q, end))
-			if (!strncmp(q, "BBX ", 4)) sscanf(q + 4, "%d %d %d %d", &bw, &bh, &bx, &by);
+			if (!strncmp(q, "BBX ", 4)) {   // not sscanf: newlib's took most of a second a font
+				char *e;
+				bw = strtol(q + 4, &e, 10); bh = strtol(e, &e, 10); bx = strtol(e, &e, 10); by = strtol(e, &e, 10);
+			}
 		q = next_line(q, end);
 		int top = f->ascent - (by + bh), left = bx - fbx;
 		for (int r = 0; r < bh && q < end; r++, q = next_line(q, end)) {
@@ -73,6 +78,7 @@ static void load(Font *f, const u8 *bdf, u32 size) {
 	}
 	free(ents);
 	C3D_TexFlush(&f->tex);
+	blog("font: %d glyphs in %llu ms", n, osGetTime() - T);
 }
 
 void font_init(void) {

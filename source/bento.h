@@ -7,7 +7,7 @@
 #include <stdbool.h>
 #include "font.h"
 
-#define BENTO_VER "0.8.0"
+#define BENTO_VER "0.8.1"
 #define BENTO_DIR "sdmc:/3ds/bento"
 
 #define C_DESK      C2D_Color32(0x30, 0x3a, 0x40, 0xff)
@@ -101,6 +101,11 @@ bool shell_stopping(struct lua_State *L);   // Ctrl+C was pressed in this script
 void music_open(struct lua_State *L);       // bento.music, onto the bento table on top of the stack
 bool music_now(char *s, size_t n);          // what's playing, for the status bar; false when nothing is
 void music_toggle(void);                    // pause / go on
+int music_info(char *name, size_t n, float *pos, float *len, int *idx, int *cnt);   // 0 stopped, 1 loading, 2 playing, 3 paused
+void music_seek(float seconds);
+void music_skip(int d);                     // d songs on (or back)
+void music_stop(void);
+float music_volume(float d);                // the gain (1 = as the file is), changed by d and saved
 void music_exit(void);
 void media_open(struct lua_State *L);       // bento.archive, bento.unpack, bento.image
 

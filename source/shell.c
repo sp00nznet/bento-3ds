@@ -27,6 +27,7 @@ typedef struct {
 	int nhist, hpos;
 	char cwd[256];          // each shell its own folder; the process's is set around each run
 	u64 wake;               // bento.sleep
+	u64 t0;                 // when the line started, for the log
 	bool stop;
 } Sh;
 
@@ -125,8 +126,10 @@ typedef struct {
 
 static void job_fn(void *a) {
 	Job *j = a;
+	u64 t0 = osGetTime();
 	if (j->method) j->buf = net_request(j->method, j->url, j->hdr, j->nh, j->body, j->blen, &j->status, &j->len, j->err, sizeof j->err);
 	else j->buf = net_get(j->url, &j->len, j->err, sizeof j->err);
+	blog("get %.*s: %s in %llu ms", (int)strcspn(j->url, "?"), j->url, j->buf ? "ok" : j->err, osGetTime() - t0);   // no query: tokens
 	j->done = true;
 }
 
@@ -234,6 +237,7 @@ static void hook(lua_State *L, lua_Debug *ar) {
 }
 
 static void finish(Sh *s) {
+	blog("ran in %llu ms", osGetTime() - s->t0);
 	shells_busy--;
 	luaL_unref(s->L, LUA_REGISTRYINDEX, s->co_ref);
 	s->co = NULL;
@@ -275,6 +279,8 @@ static void run_line(Sh *s, const char *line) {
 	lua_sethook(s->co, hook, LUA_MASKCOUNT, 1000);
 	shells_busy++;
 	s->wake = 0;
+	s->t0 = osGetTime();
+	blog("run %.60s", line);
 }
 
 static bool sh_step(Sh *s) {   // runs a slice of the line; true when it has finished
@@ -286,6 +292,12 @@ static bool sh_step(Sh *s) {   // runs a slice of the line; true when it has fin
 	chdir(s->cwd);
 	int nres = 0, st = lua_resume(s->co, s->L, 0, &nres);
 	getcwd(s->cwd, sizeof s->cwd);
+	u64 dt = osGetTime() - now;
+	if (dt > 250 && st == LUA_YIELD) {   // one slice that ran long: a C call that blocked. Where the script is now
+		lua_Debug ar;
+		for (int lv = 0; lua_getstack(s->co, lv, &ar); lv++)
+			if (lua_getinfo(s->co, "Sl", &ar) && ar.currentline > 0) { blog("slow: %llu ms, at %s:%d", dt, ar.short_src, ar.currentline); break; }
+	}
 	if (st == LUA_YIELD) { lua_pop(s->co, nres); return false; }
 	if (st == LUA_OK && nres) {
 		luaL_Buffer b;

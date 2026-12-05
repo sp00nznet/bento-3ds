@@ -122,6 +122,7 @@ end
 
 local function install(e)
   local base = e.name .. '/' .. e.ver .. '/'
+  print(e.name .. ' ' .. e.ver .. ':')
   local files = {}
   for l in fetch(base .. 'MANIFEST'):gmatch('[^\r\n]+') do
     -- the share is not trusted to stay inside the package's folder
@@ -171,9 +172,11 @@ function pkg(cmd, name)
     print('pkg install <name>   pkg update   pkg remove <name>   pkg installed')
   elseif cmd == 'install' then
     if not name then error('pkg install <name>', 0) end
+    print('getting ' .. name .. ' from ' .. B.source() .. ' ...')
     for _, e in ipairs(index()) do if e.name == name then return install(e) end end
     error('no package called ' .. name, 0)
   elseif cmd == 'update' then
+    print('checking ' .. B.source() .. ' ...')
     local n = 0
     for _, e in ipairs(index()) do
       local have = installed(e.name)

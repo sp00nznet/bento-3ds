@@ -13,8 +13,8 @@
 #define BETALINE_IMPL
 #include "betaline.h"
 
-enum { P_MENU, P_DESK, P_KEYS, P_COUNT };
-static const char *PANELS[P_COUNT] = { "MENU", "DESK", "KEYS" };
+enum { P_MENU, P_DESK, P_KEYS, P_COUNT, P_MUSIC = P_COUNT };   // P_COUNT: the ones with a taskbar button
+static const char *PANELS[] = { "MENU", "DESK", "KEYS", "MUSIC" };
 static int panel = P_MENU, panel_before_menu = P_DESK;
 static C3D_RenderTarget *top, *bot;
 static bool quit_now;
@@ -148,9 +148,9 @@ static void taskbar(void) {
 	}
 	char m[64];
 	bool music = music_now(m, sizeof m);
-	if (music) {   // the music button: pause / go on
-		C2D_DrawRectSolid(MUSIC_X, 2, 0.5f, 318 - MUSIC_X, 16, C_SEL);
-		font_text(&font_small, MUSIC_X + 6, 6, m[0] == '|' ? ">" : "||", C_INK);
+	if (music) {   // the music button: the MUSIC panel
+		C2D_DrawRectSolid(MUSIC_X, 2, 0.5f, 318 - MUSIC_X, 16, panel == P_MUSIC ? C_SEL : C_TITLE_OFF);
+		font_text(&font_small, MUSIC_X + 8, 6, "\xe2\x99\xaa", panel == P_MUSIC ? C_INK : C_WHITE);
 	}
 	int x0 = 124, n = nwins, bw = n ? ((music ? MUSIC_X : 320) - x0 - 2) / n : 0;
 	if (bw > 64) bw = 64;
@@ -168,11 +168,84 @@ static void taskbar_tap(int x) {
 	if (x < 122) { int p = x / 40; if (p < P_COUNT) set_panel(p == P_MENU && panel == P_MENU ? panel_before_menu : p); return; }
 	char m[64];
 	bool music = music_now(m, sizeof m);
-	if (music && x >= MUSIC_X) { music_toggle(); return; }
+	if (music && x >= MUSIC_X) { set_panel(panel == P_MUSIC ? P_DESK : P_MUSIC); return; }
 	int n = nwins, bw = n ? ((music ? MUSIC_X : 320) - 124 - 2) / n : 0;
 	if (bw > 64) bw = 64;
 	int i = bw ? (x - 124) / bw : -1;
 	if (i >= 0 && i < n) wm_focus(taskbar_wins[i]);
+}
+
+// ---- MUSIC: what's playing, a bar to tap or drag to a place in it, the buttons and the volume
+#define BAR_X 12
+#define BAR_W 296
+#define BAR_Y 72
+#define BTN_Y 108
+#define VOL_Y 158
+static const char *MBTN[] = { "|<", "-15", "||", "+30", ">|", "stop" };
+static float seek_to = -1;   // the bar while it's being dragged: where the song goes when the stylus lifts
+
+static void clock_str(char *s, size_t n, float t) {
+	int x = t;
+	if (x >= 3600) snprintf(s, n, "%d:%02d:%02d", x / 3600, x / 60 % 60, x % 60);
+	else snprintf(s, n, "%d:%02d", x / 60, x % 60);
+}
+
+static void music_panel(void) {
+	char name[64], a[24], b[24];
+	float pos, len;
+	int idx, cnt, st = music_info(name, sizeof name, &pos, &len, &idx, &cnt);
+	if (!st) {
+		font_text(&font_big, BAR_X, 40, "Nothing playing.", C_WHITE);
+		font_text(&font_small, BAR_X, 58, "Music and Deadzone play here.", C_DIM);
+		return;
+	}
+	font_textn(&font_big, BAR_X, 32, name, C_WHITE, BAR_W / 6);
+	snprintf(a, sizeof a, "%d of %d", idx, cnt);
+	font_text(&font_small, BAR_X, 48, st == 1 ? "loading..." : a, C_DIM);
+	float at = seek_to >= 0 ? seek_to : pos, f = len > 0 ? at / len : 0;
+	if (f > 1) f = 1;
+	C2D_DrawRectSolid(BAR_X, BAR_Y, 0.5f, BAR_W, 10, C_BAR);
+	C2D_DrawRectSolid(BAR_X, BAR_Y, 0.5f, BAR_W * f, 10, C_SEL);
+	C2D_DrawRectSolid(BAR_X + BAR_W * f - 2, BAR_Y - 4, 0.5f, 4, 18, C_WHITE);
+	clock_str(a, sizeof a, at);
+	clock_str(b, sizeof b, len);
+	font_text(&font_small, BAR_X, BAR_Y + 16, a, C_BARTEXT);
+	font_text(&font_small, BAR_X + BAR_W - 5 * strlen(b), BAR_Y + 16, b, C_BARTEXT);
+	for (int i = 0; i < 6; i++) {
+		int x = BAR_X + i * 50;
+		const char *l = i == 2 && st == 3 ? ">" : MBTN[i];
+		C2D_DrawRectSolid(x, BTN_Y, 0.5f, 46, 34, i == 2 ? C_SEL : C_WIN);
+		font_text(&font_big, x + 23 - 3 * strlen(l), BTN_Y + 12, l, C_INK);
+	}
+	C2D_DrawRectSolid(BAR_X, VOL_Y, 0.5f, 46, 28, C_WIN);
+	C2D_DrawRectSolid(BAR_X + BAR_W - 46, VOL_Y, 0.5f, 46, 28, C_WIN);
+	font_text(&font_big, BAR_X + 20, VOL_Y + 9, "-", C_INK);
+	font_text(&font_big, BAR_X + BAR_W - 26, VOL_Y + 9, "+", C_INK);
+	snprintf(a, sizeof a, "volume %d%%", (int)(music_volume(0) * 100 + 0.5f));
+	font_text(&font_big, BAR_X + BAR_W / 2 - 3 * strlen(a), VOL_Y + 9, a, C_WHITE);
+}
+
+static void music_touch(bool down, bool held, int x, int y) {   // every frame on this panel, touched or not
+	char name[8];
+	float pos, len;
+	int idx, cnt, st = music_info(name, sizeof name, &pos, &len, &idx, &cnt);
+	if (!held) { if (seek_to >= 0 && st) music_seek(seek_to); seek_to = -1; return; }
+	if (st && len > 0 && (seek_to >= 0 || (down && y >= BAR_Y - 12 && y < BAR_Y + 24))) {
+		float f = (x - BAR_X) / (float)BAR_W;
+		seek_to = (f < 0 ? 0 : f > 1 ? 1 : f) * len;
+		return;
+	}
+	if (!down || !st) return;
+	if (y >= BTN_Y && y < BTN_Y + 34 && x >= BAR_X && x < BAR_X + 300) switch ((x - BAR_X) / 50) {
+		case 0: if (pos > 3) music_seek(0); else music_skip(-1); break;   // back to the start, then the song before
+		case 1: music_seek(pos - 15); break;
+		case 2: music_toggle(); break;
+		case 3: music_seek(pos + 30); break;
+		case 4: music_skip(1); break;
+		case 5: music_stop(); break;
+	}
+	if (y >= VOL_Y && y < VOL_Y + 28 && x < BAR_X + 46) music_volume(-0.25f);
+	if (y >= VOL_Y && y < VOL_Y + 28 && x >= BAR_X + BAR_W - 46) music_volume(0.25f);
 }
 
 static void render(void) {
@@ -197,6 +270,9 @@ static void render(void) {
 			font_text(&font_small, x + 10, y + 30, TILES[i].what, C_DIM);
 		}
 		hint = "tap to open.  START closes the menu.";
+	} else if (panel == P_MUSIC) {
+		music_panel();
+		hint = "tap or drag the bar to jump.";
 	} else if (panel == P_DESK) {
 		desk_draw(24);
 		hint = nwins ? "drag to move, corner to resize, double-tap a title" : "no windows. START for the menu.";
@@ -299,7 +375,7 @@ static void auto_step(void) {
 	else if (!strcmp(cmd, "drag")) { sscanf(arg, "%d %d %d %d", &drag[0], &drag[1], &drag[2], &drag[3]); drag_f = 0; }
 	else if (!strcmp(cmd, "type")) for (char *p = arg; *p; p++) { char c[2] = { *p, 0 }; kbd_press(c); }
 	else if (!strcmp(cmd, "key")) kbd_press(arg);
-	else if (!strcmp(cmd, "panel")) { for (int i = 0; i < P_COUNT; i++) if (!strcasecmp(arg, PANELS[i])) set_panel(i); }
+	else if (!strcmp(cmd, "panel")) { for (int i = 0; i <= P_MUSIC; i++) if (!strcasecmp(arg, PANELS[i])) set_panel(i); }
 	else if (!strcmp(cmd, "shot")) {
 		dump_shot(arg);
 		Win *w = wm_top();
@@ -310,6 +386,7 @@ static void auto_step(void) {
 }
 
 int main(void) {
+	u64 t0 = osGetTime();
 	gfxInitDefault();
 	osSetSpeedupEnable(true);
 	cfguInit();
@@ -320,19 +397,25 @@ int main(void) {
 	C2D_SetTintMode(C2D_TintMult);   // the glyph atlas is white: multiply gives exactly the color
 	top = C2D_CreateScreenTarget(GFX_TOP, GFX_LEFT);
 	bot = C2D_CreateScreenTarget(GFX_BOTTOM, GFX_LEFT);
+	u64 t_screens = osGetTime() - t0;
 	beta_init("bento");
 	mkdir("sdmc:/3ds", 0777);
 	mkdir(BENTO_DIR, 0777);
 	logfile = fopen(BENTO_DIR "/log.txt", "w");
+	blog("BENTO " BENTO_VER);
+	blog("start: screens %llu ms, logs %llu ms", t_screens, osGetTime() - t0);
 	font_init();
 	kbd_init();
+	blog("start: fonts %llu ms", osGetTime() - t0);
 	net_init();
-	blog("BENTO " BENTO_VER);
+	blog("start: net %llu ms", osGetTime() - t0);
 	hidSetRepeatParameters(24, 4);   // frames: start after 0.4 s, then 15 a second
 	auto_load();
 	files_open("sdmc:/");
+	blog("start: files %llu ms", osGetTime() - t0);
 
 	bool touching = false;
+	u64 last_frame = osGetTime();
 	while (aptMainLoop() && !quit_now) {
 		hidScanInput();
 		u32 adown = auto_down, down = hidKeysDown() | adown;
@@ -365,7 +448,13 @@ int main(void) {
 				}
 			else if (panel == P_KEYS && t_down) kbd_touch(tx, ty);
 		}
+		if (panel == P_MUSIC && !(t_down && ty < 20)) music_touch(t_down, t_held, tx, ty);
 		touching = t_held;
+		static bool was_on;   // a song starting brings up the MUSIC panel (not over the keyboard)
+		char mnow[8];
+		bool on = music_now(mnow, sizeof mnow);
+		if (on && !was_on && panel != P_KEYS) set_panel(P_MUSIC);
+		was_on = on;
 
 		static const struct { u32 key; int k; } BTN[] = { { KEY_DUP, K_UP }, { KEY_DDOWN, K_DOWN }, { KEY_DLEFT, K_LEFT },
 			{ KEY_DRIGHT, K_RIGHT }, { KEY_A, K_ENTER }, { KEY_B, K_BACK } };
@@ -385,6 +474,9 @@ int main(void) {
 		if (launch_path[0]) { aptSetChainloaderToSelf(); break; }   // ponytail: untested until hardware (no hb:ldr in Azahar)
 		render();
 		beta_frame();
+		u64 now = osGetTime();   // a stall: when and how long, with what was running
+		if (now - last_frame > 250) blog("slow frame: %llu ms (%d running, top: %s)", now - last_frame, shells_busy, wm_top() ? wm_top()->title : "-");
+		last_frame = now;
 	}
 	blog("quit");
 	beta_close();

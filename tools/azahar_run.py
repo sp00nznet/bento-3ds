@@ -535,7 +535,8 @@ button A
 wait 1500
 button A
 wait 1000
-tap 305 10
+panel MUSIC
+tap 135 125
 wait 1000
 button RIGHT
 wait 2000
@@ -566,6 +567,14 @@ wait 300
 type ]
 wait 1500
 shot music-long
+panel MUSIC
+tap 160 77
+wait 1500
+tap 290 170
+wait 300
+shot music-panel
+tap 287 125
+wait 1000
 button X
 button START
 tap 265 166
@@ -582,13 +591,14 @@ MUSIC_EXPECT = [
     r"= > 04 three  0:01 / 0:02  \(4 of 4\)",
     r"= A plays",                                   # the folder ran out
     r"= \|\| 01 one  0:0\d / 0:04",                 # A on the playing song pauses
-    r"= \|\| 01 one[^\n]*\n(.*\n)*?.*= > 01 one",   # and the taskbar button goes on
+    r"= \|\| 01 one[^\n]*\n(.*\n)*?.*= > 01 one",   # and the MUSIC panel's button goes on
     r"= > 02 two[^\n]*\n(.*\n)*?.*= > 01 one[^\n]*\n(.*\n)*?.*= > 02 two",   # next, previous, then ] ran 01 out
     r"= > 02 two[^\n]*\n(.*\n)*?.*= A plays",       # s stopped it
     r"\+   deep",                                   # into More/ and back
     r"shot music-bg \(2 windows, top: Shell",       # the window closed, the music didn't
     r"music: sdmc:/podcasts/long\.mp3 \(44100 Hz, 1 ch, (299\d|300\d) s\)",   # 48 MB, streamed; no Info tag, so its length is from the bitrate
     r"= > long  0:3\d / (49:5\d|50:0\d)",              # three jumps of 10 s
+    r"= > long  2[45]:\d\d / [^\n]*\n(.*\n)*?.*= A plays",   # a tap mid-bar, then the panel's stop
     r"launch Exit",
     r"\d quit$",
 ]
@@ -1151,7 +1161,8 @@ def main():
         (d / junk).unlink(missing_ok=True)
     if (d / "t").is_dir():
         (d / "t").rmdir()
-    missing = [e for e in {"tour": EXPECT, "shell": SHELL_EXPECT, "pkg": PKG_EXPECT, "net": NET_EXPECT, "gemini": GEMINI_EXPECT, "vnc": VNC_EXPECT, "music": MUSIC_EXPECT, "comics": COMICS_EXPECT, "books": BOOKS_EXPECT, "deadzone": DEADZONE_EXPECT, "octoquill": OCTOQUILL_EXPECT}[a.mode] if not re.search(e, text, re.M | re.S)]
+    missing = [e for e in {"tour": EXPECT, "shell": SHELL_EXPECT, "pkg": PKG_EXPECT, "net": NET_EXPECT, "gemini": GEMINI_EXPECT, "vnc": VNC_EXPECT, "music": MUSIC_EXPECT, "comics": COMICS_EXPECT, "books": BOOKS_EXPECT, "deadzone": DEADZONE_EXPECT, "octoquill": OCTOQUILL_EXPECT}[a.mode]
+               if not re.search(e.replace(r"(.*\n)*?.*", ".*?"), text, re.M | re.S)]   # the same, minus the exponential backtracking
     if a.mode == "gemini":   # what BENTO remembered must be the servers' real certificates
         real = dict(l.split() for l in Path(str(irc_log) + ".fingerprints").read_text().splitlines())
         kh = (d / "data" / "gemini" / "known_hosts").read_text() if (d / "data" / "gemini" / "known_hosts").exists() else ""
