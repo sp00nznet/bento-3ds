@@ -17,8 +17,8 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
-AZ = Path("F:/tools/azahar/azahar-windows-msvc-2126.2")
-INST = Path("F:/tools/azahar/bento-0")
+AZ = Path(os.environ.get("AZAHAR", "F:/tools/azahar/azahar-windows-msvc-2126.2"))   # a portable Azahar
+INST = Path(os.environ.get("AZAHAR_USER", "F:/tools/azahar/bento-0"))   # its user folder, for this test
 
 # Windows cascade from (8,18) in steps of (16,12). DESK draws the top screen at 0.8 from y=24 on the bottom screen.
 TOUR = r"""wait 1500

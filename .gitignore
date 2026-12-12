@@ -8,3 +8,4 @@ CLAUDE.md
 third_party/out/
 third_party/*-3ds/*.a
 third_party/*-3ds/*.o
+__pycache__/

@@ -4,7 +4,14 @@ A small desktop for the 3DS, in the spirit of Damn Small Linux: one homebrew app
 with its own windows, taskbar, launcher and apps. It runs on top of the 3DS system software, so Wi-Fi, sound,
 the GPU and sleep keep working.
 
-![gopher](docs/screenshots/floodgap.png)
+![BENTO](docs/hero.gif)
+
+## Install
+1. A 3DS with [Luma3DS](https://github.com/LumaTeam/Luma3DS) and the Homebrew Launcher.
+2. Copy `bento.3dsx` from the [latest release](https://github.com/sp00nznet/bento-3ds/releases) to `sdmc:/3ds/`.
+3. For music and podcasts, dump the sound firmware once with DSP1 (`sdmc:/3ds/dspfirm.cdc`).
+4. Start BENTO, open Packages in the menu (or type `pkg` in a Shell) and install what you like. Packages come
+   from this repo's [`.bento-pkgs/`](.bento-pkgs) over HTTPS; nothing else needs setting up.
 
 - **Top screen:** the desktop. Windows can overlap; the status bar shows the focused window, Wi-Fi, battery and the clock.
 - **Bottom screen:** the taskbar (MENU / DESK / KEYS, then one button per window), and below it one of:
@@ -61,8 +68,8 @@ the GPU and sleep keep working.
   so); on hardware it is untested so far.
 - **Packages (0.3):** `pkg` in the shell (or Packages in the menu) lists what's on the share, and
   `pkg install <name>`, `pkg update`, `pkg remove <name>`, `pkg installed` manage it. An installed package runs by
-  name (`todo add milk`). The share is PULLDOWN's (`server=` in `sdmc:/3ds/pulldown/config.ini`, NFS or HTTP) plus
-  `/.bento-pkgs`; `source=` in `sdmc:/3ds/bento/pkg.cfg` overrides it. Installs land in `sdmc:/3ds/bento/apps/<name>/`
+  name (`todo add milk`). They come from this repo's `.bento-pkgs/` on GitHub, or from a PULLDOWN share if you have one (`server=` in
+  `sdmc:/3ds/pulldown/config.ini`, NFS or HTTP, plus `/.bento-pkgs`); `source=` in `sdmc:/3ds/bento/pkg.cfg` overrides both. Installs land in `sdmc:/3ds/bento/apps/<name>/`
   (downloaded whole into `<name>.new/` first, so a failed install leaves the old copy); a package keeps its own data
   in `sdmc:/3ds/bento/data/<name>/` (`APP.data`), which installs, updates and removes never touch. A package's file
   list is checked, so nothing on the share can write outside its folder. Downloads run on a thread: the desktop keeps
@@ -97,8 +104,8 @@ Plan and later steps: [docs/plan.md](docs/plan.md).
 A package is a folder in `pkgs/` with a `PKG` file (`version=1.1`, `about=one line`) and a `main.lua`, plus any other
 files (`require` finds `.lua` files beside `main.lua`). In `main.lua`, `arg` holds the words typed after the name,
 `APP.dir` is the installed folder and `APP.data` the package's data folder; `print`, `sleep(ms)`, `bento.get(url)`
-and the shell commands all work. `python tools/pkg_publish.py` puts every package on the share (Y:) and rewrites the
-index; `python tools/pkg_publish.py todo` does one. Bump `version=` to ship an update: `pkg update` picks it up.
+and the shell commands all work. `python tools/pkg_publish.py` copies every package into `.bento-pkgs/` (commit and push it to
+ship) and rewrites the index; `--share DIR` writes to `DIR/.bento-pkgs` instead; `python tools/pkg_publish.py todo` does one. Bump `version=` to ship an update: `pkg update` picks it up.
 Examples: `pkgs/todo`, `pkgs/life`, and with windows and the network, `pkgs/gopher`, `pkgs/gemini`, `pkgs/irc`,
 `pkgs/vnc`, `pkgs/music`, `pkgs/comics`, `pkgs/books`, `pkgs/deadzone`, `pkgs/octoquill`.
 A `bundle=<path>` line in PKG copies in a file built elsewhere (`pkgs/nedflix` takes nedflix.3dsx from the Nedflix repo).
@@ -144,8 +151,8 @@ What a package can call, besides Lua's own libraries and the shell commands:
 Everything that waits yields to the desktop; nothing blocks it.
 
 ## Build and test
-- `./build.sh`: builds in the `devkitpro/devkitarm` container, copies to `F:/builds/bento-3ds/<ver>/`, and puts it on
-  the share as **bento** for PULLDOWN. `NOPUB=1 ./build.sh` only builds.
+- `./build.sh`: builds in the `devkitpro/devkitarm` container (Docker) and copies to `build/out/<ver>/`;
+  `SHARE=DIR` also puts it on a PULLDOWN share as **bento**. `NOPUB=1 ./build.sh` only builds.
 - `python tools/azahar_run.py tour` (desktop), `shell` (Shell and Editor), `pkg` (packages, from a local HTTP
   server standing in for the share, with a hostile package that must be refused), `net` (gopher, irc and the Apps
   tile against `tools/fake_servers.py`, and launching, which must be refused cleanly in Azahar), `gemini` (TLS,
@@ -159,7 +166,7 @@ Everything that waits yields to the desktop; nothing blocks it.
   must resume byte for byte, a copied file matched to its episode, the place kept) and `octoquill`
   (`tools/fake_github.py`: sync, edits in the Editor, commits, two conflicts resolved each way, checked against what
   "GitHub" ends up with): drive BENTO in
-  Azahar through the autopilot (`sdmc:/3ds/bento/auto.txt`, commands listed in `source/main.c`), save
+  a portable Azahar (`AZAHAR=` its folder, `AZAHAR_USER=` a user folder for the test) through the autopilot (`sdmc:/3ds/bento/auto.txt`, commands listed in `source/main.c`), save
   `docs/screenshots/*.png` and check the log (under the autopilot, shell output is copied there as `| ` lines).
   Each prints PASS or FAIL. `script --script <file>` runs any autopilot file without checks.
 

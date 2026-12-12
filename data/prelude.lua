@@ -84,7 +84,7 @@ end
 -- ---- packages: <source>/index.txt lists "name<TAB>version<TAB>about"; <source>/<name>/<version>/ holds the files
 -- and a MANIFEST of them. Installed copies live in apps/<name>/ (with VERSION); an app's own data goes in
 -- data/<name>/, which installs and updates never touch.
-function B.source()   -- sdmc:/3ds/bento/pkg.cfg "source=", else PULLDOWN's server + /.bento-pkgs
+function B.source()   -- sdmc:/3ds/bento/pkg.cfg "source=", else PULLDOWN's server + /.bento-pkgs, else GitHub
   for _, f in ipairs({ ROOT .. '/pkg.cfg', 'sdmc:/3ds/pulldown/config.ini' }) do
     local h = io.open(f)
     if h then
@@ -95,7 +95,7 @@ function B.source()   -- sdmc:/3ds/bento/pkg.cfg "source=", else PULLDOWN's serv
       if srv then return (srv:gsub('/+$', '')) .. '/.bento-pkgs' end
     end
   end
-  return 'nfs://192.168.100.23/beta/releases/3ds/.bento-pkgs'   -- PULLDOWN's own default
+  return 'https://raw.githubusercontent.com/sp00nznet/bento-3ds/master/.bento-pkgs'   -- this repo's packages
 end
 
 local function fetch(path)

@@ -1,0 +1,12 @@
+books	1.0	an ebook reader: books [book.epub | book.txt | folder]
+comics	1.0	comics and pictures: comics [file.cbz | .cbr | folder | picture]
+deadzone	1.1	podcasts kept on the SD card (Deadzone for BENTO): deadzone [folder]
+gemini	1.0	a Gemini browser: gemini [url]
+gopher	1.0	a Gopher browser: gopher [host[:port][/type/selector]]
+irc	1.0	an IRC client: irc [server [port [nick [#channel]]]]
+life	1.0	Conway's Game of Life in the shell: life [generations]
+music	1.1	plays MP3 and Ogg: music [folder | file | list.m3u]
+nedflix	1.0	watch your Nedflix library (New 3DS): nedflix [server:port token]
+octoquill	1.0	write in a GitHub repo offline; commits wait to go (Octoquill for BENTO)
+todo	1.0	a to-do list: todo, todo add <text>, todo done <n>
+vnc	1.1	a VNC viewer: vnc host[:display] [password]

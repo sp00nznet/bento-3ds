@@ -1,6 +1,6 @@
 """Publish BENTO packages to the share, where the shell's `pkg` finds them.
 
-    python tools/pkg_publish.py               every package in pkgs/, to the share (Y:/releases/3ds)
+    python tools/pkg_publish.py               every package in pkgs/, to .bento-pkgs/ in this repo
     python tools/pkg_publish.py todo          just one
     python tools/pkg_publish.py --share DIR   to another share root (the Azahar test uses a temp folder)
 
@@ -72,7 +72,7 @@ def write_index(root):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("names", nargs="*")
-    ap.add_argument("--share", default="Y:/releases/3ds")
+    ap.add_argument("--share", default=str(HERE))   # this repo: .bento-pkgs/ is served from GitHub
     a = ap.parse_args()
     root = Path(a.share) / ".bento-pkgs"
     root.mkdir(parents=True, exist_ok=True)
