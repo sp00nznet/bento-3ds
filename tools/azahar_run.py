@@ -432,18 +432,16 @@ key Enter
 wait 500
 button X
 idle
-type vnc 127.0.0.1:41 bento
-key Enter
-wait 5000
-shot vnc-auth
-button X
-idle
 type vnc 127.0.0.1:41 wrong
 key Enter
 wait 3000
 shot vnc-wrong
 button X
 idle
+type vnc 127.0.0.1:41 bento
+key Enter
+wait 5000
+shot vnc-auth
 button START
 tap 265 166
 """
@@ -1590,6 +1588,11 @@ def main():
     if a.mode == "vnc":
         got = Path(str(irc_log) + ".vnc").read_text(errors="replace") if Path(str(irc_log) + ".vnc").exists() else ""
         missing += [f"vnc server never got {e}" for e in VNC_SERVER_EXPECT if not re.search(e, got, re.M)]
+        ses = (d / "session").read_text(errors="replace")   # BENTO exited with the login still open: kept, minus its password
+        if not re.search(r'app bento\.app\("vnc","127\.0\.0\.1:41"\)$', ses, re.M) or re.search(r"\[\[bento\]\]|\"bento\"", ses):
+            missing.append("the session lacks the VNC window, or has its password: " + ses.strip())
+        if re.search(r"^\d+ run .*(41|wrong)", text, re.M):
+            missing.append("the log has the words after a command")
     if irc_log and a.mode == "net":
         got = irc_log.read_text(encoding="utf-8", errors="replace") if irc_log.exists() else ""
         missing += [f"irc server never got {e}" for e in NET_SERVER_EXPECT if not re.search(e, got, re.M)]

@@ -112,6 +112,11 @@ static int l_open(lua_State *L) {
 	if (!file_open(luaL_checkstring(L, 1), why, sizeof why)) { lua_pushstring(L, why); return lua_error(L); }
 	return 0;
 }
+static int l_keep(lua_State *L) {   // bento.keep, in prelude.lua
+	Sh *s = SH(L);
+	if (s->app[0] && snprintf(s->app, sizeof s->app, "%s", luaL_checkstring(L, 1)) >= (int)sizeof s->app) s->app[0] = 0;
+	return 0;
+}
 static int l_self(lua_State *L) { lua_pushstring(L, self_path); return 1; }
 static int l_rescan(lua_State *L) { (void)L; menu_rescan(); return 0; }
 static int l_cols(lua_State *L) { lua_pushinteger(L, SH(L)->win ? wcols(SH(L)->win) : 56); return 1; }
@@ -209,7 +214,7 @@ static int l_http(lua_State *L) {
 
 static const luaL_Reg BENTO_LIB[] = { { "get", l_get }, { "http", l_http }, { "dir", l_dir }, { "cwd", l_cwd }, { "chdir", l_chdir }, { "mkdir", l_mkdir },
 	{ "rmdir", l_rmdir }, { "isdir", l_isdir }, { "edit", l_edit }, { "view", l_view }, { "files", l_files },
-	{ "open", l_open }, { "self", l_self }, { "rescan", l_rescan }, { "cols", l_cols }, { "launch", l_launch }, { "start", l_start }, { "clear", l_clear }, { "sleep", l_sleep }, { NULL, NULL } };
+	{ "open", l_open }, { "self", l_self }, { "_keep", l_keep }, { "rescan", l_rescan }, { "cols", l_cols }, { "launch", l_launch }, { "start", l_start }, { "clear", l_clear }, { "sleep", l_sleep }, { NULL, NULL } };
 
 static const char *CMDS[] = { "ls", "cd", "pwd", "cat", "cp", "mv", "rm", "mkdir", "rmdir", "edit", "view", "files", "open",
 	"run", "clear", "help", "pkg", "launch", "start", "boot", NULL };
@@ -300,7 +305,7 @@ static void run_line(Sh *s, const char *line) {
 	shells_busy++;
 	s->wake = 0;
 	s->t0 = osGetTime();
-	blog("run %.60s", line);
+	blog("run %.*s", (int)strcspn(line, " ,"), line);   // not what follows: it can be a password or a token
 }
 
 static bool sh_step(Sh *s) {   // runs a slice of the line; true when it has finished

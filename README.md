@@ -163,6 +163,7 @@ What a package can call, besides Lua's own libraries and the shell commands:
 | `bento.download(url, path)`, `bento.downloads()`, `bento.cancel(path)` | a queue of downloads to the SD card on their own thread, one at a time, through `path.part` (resumed with a Range request); the list is `{url, path, got, size, state, err}`, state waiting, getting, done or failed |
 | `bento.base64(s)` | |
 | `bento.start(line)` | runs a shell line as a background task |
+| `bento.keep(args...)` | what the session reopens this app with, instead of the words it was started with; before its window opens. Leave passwords out |
 | `bento.open(path)` | opens a file in the app its kind belongs to, as A in Files does |
 | `bento.vncauth(password, challenge)` | VNC's DES answer to a 16-byte challenge |
 | `w:book('left' \| 'right' \| false)` | the window becomes a 240x400 page filling the top screen, turned for a console held on its side (top screen on that side), D-pad turned to match; false makes it a window again |

@@ -1,2 +1,2 @@
-version=1.2
+version=1.3
 about=a VNC viewer: vnc host[:display] [password]

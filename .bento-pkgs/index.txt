@@ -9,4 +9,4 @@ music	1.2	plays MP3 and Ogg: music [folder | file | list.m3u]
 nedflix	1.1	Nedflix player: your library (New 3DS), nedflix [server:port token]
 octoquill	1.1	GitHub writing: offline, commits wait to go (Octoquill for BENTO)
 todo	1.1	a to-do list: todo, todo add <text>, todo done <n>
-vnc	1.2	a VNC viewer: vnc host[:display] [password]
+vnc	1.3	a VNC viewer: vnc host[:display] [password]

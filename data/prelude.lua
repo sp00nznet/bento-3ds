@@ -271,6 +271,14 @@ function B.app(name, ...)   -- run an installed package: APP holds its folders, 
   return table.unpack(r, 2, r.n)
 end
 
+-- bento.keep(args...): the session reopens this app with these words rather than the ones it was started with (which may
+-- hold a password). Call it before opening the window.
+function B.keep(...)
+  local code = ('bento.app(%q'):format(APP.name)
+  for _, a in ipairs({ ... }) do code = code .. (',%q'):format(a) end
+  B._keep(code .. ')')
+end
+
 function help() print([[
 files:  ls [dir]  cd [dir]  pwd  cat f  cp a b  mv a b  rm f  mkdir d  rmdir d
 apps:   open f  edit f  view f  files [dir]  run f.lua  launch f.3dsx  pkg  start app  (packages run by name)

@@ -5,6 +5,7 @@
 -- Ctrl+T switches to keys mode, where everything typed goes to the remote machine; Ctrl+T switches back.
 local spec, password = arg[1], arg[2]
 if not spec then error('vnc host[:display] [password]', 0) end
+if bento.keep then bento.keep(spec) end   -- not the password: the session is a plain file on the card (0.9)
 local host, port = spec:match('^(.-)::(%d+)$')
 if host then port = tonumber(port)
 else

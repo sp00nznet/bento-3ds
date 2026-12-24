@@ -7,7 +7,7 @@
 #include <stdbool.h>
 #include "font.h"
 
-#define BENTO_VER "0.9.0"
+#define BENTO_VER "0.9.1"
 #define BENTO_DIR "sdmc:/3ds/bento"
 #define TRASH BENTO_DIR "/trash"
 

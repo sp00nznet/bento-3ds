@@ -1,0 +1,12 @@
+############
+#bbbbbbbbbb#
+#bbwbbbbbbb#
+#bbwwbbbbbb#
+#bbwwwbbbbb#
+#bbwwwwbbbb#
+#bbwwbbbbbb#
+#bbbbwbbbbb#
+#bbbbbbbbbb#
+############
+.....##.....
+...######...

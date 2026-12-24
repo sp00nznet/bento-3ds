@@ -35,7 +35,8 @@ not a new kernel (path C) or a Linux distro (path A; linux-3ds still lacks a dep
 6. **More like an OS**: *0.9.0* (2026-12-24): BENTO as boot.3dsx (`boot on`: power on into it, programs come back to
    it), Files opens each kind of file in its app and copies, moves, renames and deletes (a Trash; one worker thread, so
    a slow card can't freeze the desktop), installed apps as tiles with icons, and the session (windows come back; a
-   start that goes down within 10 s isn't tried twice). *Next, 0.10*: notifications any app can send, a task manager
+   start that goes down within 10 s isn't tried twice). *0.9.1*: `vnc host password` no longer leaves the password in
+   the session file (`bento.keep`, vnc 1.3), and the logs name the command but not what follows it. *Next, 0.10*: notifications any app can send, a task manager
    (what's running, its memory, stop it), one clipboard for the Editor, Shell, Files and prompts, and Settings
    (colors, wallpaper, what starts with BENTO, brightness). Then the finish: a boot splash, a few UI sounds, a lock
    screen with a clock, a screenshot button.
