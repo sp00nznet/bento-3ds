@@ -1,0 +1,12 @@
+............
+..##....##..
+.#dd####dd#.
+.#dddddddd#.
+#dd#dddd#dd#
+#dddddddddd#
+#ddd####ddd#
+#dddd##dddd#
+#dddwwwwddd#
+.#ddw##wdd#.
+..##wwww##..
+....####....

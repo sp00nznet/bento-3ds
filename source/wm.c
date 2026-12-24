@@ -88,6 +88,21 @@ void wm_cycle(int dir) {
 void wm_move(Win *w, int dx, int dy) { if (w && !w->max) { w->x += dx; w->y += dy; clamp(w); } }
 void wm_resize(Win *w, int dw, int dh) { if (w && !w->max) { w->w += dw; w->h += dh; clamp(w); } }
 
+void wm_place(Win *w, const Place *at) {
+	w->x = at->x; w->y = at->y; w->w = at->w; w->h = at->h;
+	clamp(w);
+	if (at->max) wm_toggle_max(w);
+	w->z = at->z;   // windows come back out of order (a package opens its own when it has loaded): slide it under the later ones
+	for (int i = index_of(w); i > 0 && wins[i - 1]->z > w->z; i--) { wins[i] = wins[i - 1]; wins[i - 1] = w; }
+}
+
+void wm_cmd(Win *w, const char *fmt, ...) {
+	va_list ap;
+	va_start(ap, fmt);
+	if (vsnprintf(w->cmd, sizeof w->cmd, fmt, ap) >= (int)sizeof w->cmd || strchr(w->cmd, '\n')) w->cmd[0] = 0;   // cut short, it would open something else
+	va_end(ap);
+}
+
 void wm_toggle_max(Win *w) {
 	if (!w) return;
 	if (w->max) { w->x = w->rx; w->y = w->ry; w->w = w->rw; w->h = w->rh; }
@@ -130,6 +145,26 @@ void wm_title(Win *w, const char *fmt, ...) {
 	va_start(ap, fmt);
 	vsnprintf(w->title, sizeof w->title, fmt, ap);
 	va_end(ap);
+}
+
+bool line_key(char *s, int size, int *cur, int k) {   // characters are UTF-8: whole ones go and are stepped over
+	int n = strlen(s), c = *cur;
+	#define CONT(i) ((s[i] & 0xC0) == 0x80)
+	if (k == K_BACK && c) {
+		do c--; while (c && CONT(c));
+		memmove(s + c, s + *cur, n - *cur + 1);
+	}
+	else if (k == K_LEFT && c) do c--; while (c && CONT(c));
+	else if (k == K_RIGHT && c < n) do c++; while (CONT(c));
+	else if (k == K_TAB || (k >= ' ' && k < 0x7f)) {
+		if (n >= size - 1) return true;
+		memmove(s + c + 1, s + c, n - c + 1);
+		s[c++] = k == K_TAB ? ' ' : k;
+	}
+	else return k == K_BACK || k == K_LEFT || k == K_RIGHT;
+	#undef CONT
+	*cur = c;
+	return true;
 }
 
 // ---- the client text grid

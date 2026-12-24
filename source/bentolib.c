@@ -70,16 +70,9 @@ static void lw_key(Win *win, int k) {
 		w->len = w->cur = 0; w->in[0] = 0;
 		break;
 	case K_ESC: w->len = w->cur = 0; w->in[0] = 0; push_key(w, K_ESC); break;
-	case K_BACK: if (w->cur) { memmove(w->in + w->cur - 1, w->in + w->cur, w->len - w->cur + 1); w->cur--; w->len--; } break;
-	case K_LEFT: if (w->cur) w->cur--; break;
-	case K_RIGHT: if (w->cur < w->len) w->cur++; break;
 	default:
-		if (k == K_TAB) k = ' ';
-		if (k >= ' ' && k < 0x7f && w->len < (int)sizeof w->in - 1) {
-			memmove(w->in + w->cur + 1, w->in + w->cur, w->len - w->cur + 1);
-			w->in[w->cur++] = k;
-			w->len++;
-		} else if (k < ' ') push_key(w, k);   // Ctrl+letter still reaches the script
+		if (!line_key(w->in, sizeof w->in, &w->cur, k) && k < ' ') push_key(w, k);   // Ctrl+letter still reaches the script
+		w->len = strlen(w->in);
 	}
 }
 
@@ -179,6 +172,7 @@ static int w_new(lua_State *L) {
 	w->open = w->alive = true;
 	w->sel = -1;
 	w->win = wm_open(&LUAWIN, w, title, ww, hh);
+	shell_window(L, w->win);
 	*(LW **)lua_newuserdatauv(L, sizeof(LW *), 0) = w;
 	luaL_setmetatable(L, "bento.win");
 	return 1;
@@ -188,7 +182,7 @@ static int w_gc(lua_State *L) {
 	LW *w = *(LW **)luaL_checkudata(L, 1, "bento.win");
 	w->alive = false;
 	if (!w->open) lw_free(w);
-	else snprintf(w->status, sizeof w->status, "(the program has ended; X closes)");
+	else { snprintf(w->status, sizeof w->status, "(the program has ended; X closes)"); w->win->cmd[0] = 0; }
 	return 0;
 }
 

@@ -71,8 +71,8 @@ end
 local a, now = arg[1], M.status()
 if a and not a:match('://') then a = bento.abs(a) end
 if a and a:lower():match('%.m3u$') then playlist(a)
-elseif a and a:match('://') then songs, items = { a }, { { song = 1 } } fill() play(1)
-elseif a and is_audio(a) then show(a:match('^(.*/)'), a) if items[w:select()] then play(items[w:select()].song) end
+elseif a and a:match('://') then songs, items = { a }, { { song = 1 } } fill() if not APP.restored then play(1) end
+elseif a and is_audio(a) then show(a:match('^(.*/)'), a) if items[w:select()] and not APP.restored then play(items[w:select()].song) end
 elseif a then show(a)
 elseif now.path and not now.path:match('://') then show(now.path:match('^(.*/)'), now.path)
 else show(bento.isdir('sdmc:/music') and 'sdmc:/music' or bento.cwd()) end

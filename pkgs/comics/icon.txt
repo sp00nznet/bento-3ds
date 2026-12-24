@@ -1,0 +1,12 @@
+############
+#yyyyyrrrrr#
+#yyyyyrrrrr#
+#y###yrrwrr#
+#yyyyyrwwwr#
+############
+#bbbbbbbbbb#
+#bb######bb#
+#b#wwwwww#b#
+#bb######bb#
+#bbb#bbbbbb#
+############

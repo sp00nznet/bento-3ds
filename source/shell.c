@@ -29,10 +29,20 @@ typedef struct {
 	u64 wake;               // bento.sleep
 	u64 t0;                 // when the line started, for the log
 	bool stop;
+	char app[380];          // the package this line runs, as the Lua that runs it (for the session)
+	bool shown;             // it has opened its window: the first one is the one the session keeps
+	Place at;               // where the session had that one (at.z: it's from a session)
 } Sh;
 
 #define SH(L) (*(Sh **)lua_getextraspace(L))
 bool shell_stopping(lua_State *L) { return SH(L)->stop; }
+void shell_window(lua_State *L, Win *w) {
+	Sh *s = SH(L);
+	if (!s->app[0] || s->shown) return;
+	s->shown = true;
+	wm_cmd(w, "app %s", s->app);
+	if (s->at.z) wm_place(w, &s->at);
+}
 static u64 slice_end;
 int shells_busy;
 
@@ -97,6 +107,13 @@ static int l_isdir(lua_State *L) { struct stat st; lua_pushboolean(L, !stat(luaL
 static int l_edit(lua_State *L) { editor_open(luaL_checkstring(L, 1)); return 0; }
 static int l_view(lua_State *L) { viewer_open(luaL_checkstring(L, 1)); return 0; }
 static int l_files(lua_State *L) { files_open(luaL_checkstring(L, 1)); return 0; }
+static int l_open(lua_State *L) {
+	char why[96];
+	if (!file_open(luaL_checkstring(L, 1), why, sizeof why)) { lua_pushstring(L, why); return lua_error(L); }
+	return 0;
+}
+static int l_self(lua_State *L) { lua_pushstring(L, self_path); return 1; }
+static int l_rescan(lua_State *L) { (void)L; menu_rescan(); return 0; }
 static int l_cols(lua_State *L) { lua_pushinteger(L, SH(L)->win ? wcols(SH(L)->win) : 56); return 1; }
 static int l_clear(lua_State *L) { Sh *s = SH(L); while (s->nout) free(s->out[--s->nout]); return 0; }
 static int l_launch(lua_State *L) {
@@ -192,10 +209,10 @@ static int l_http(lua_State *L) {
 
 static const luaL_Reg BENTO_LIB[] = { { "get", l_get }, { "http", l_http }, { "dir", l_dir }, { "cwd", l_cwd }, { "chdir", l_chdir }, { "mkdir", l_mkdir },
 	{ "rmdir", l_rmdir }, { "isdir", l_isdir }, { "edit", l_edit }, { "view", l_view }, { "files", l_files },
-	{ "cols", l_cols }, { "launch", l_launch }, { "start", l_start }, { "clear", l_clear }, { "sleep", l_sleep }, { NULL, NULL } };
+	{ "open", l_open }, { "self", l_self }, { "rescan", l_rescan }, { "cols", l_cols }, { "launch", l_launch }, { "start", l_start }, { "clear", l_clear }, { "sleep", l_sleep }, { NULL, NULL } };
 
-static const char *CMDS[] = { "ls", "cd", "pwd", "cat", "cp", "mv", "rm", "mkdir", "rmdir", "edit", "view", "files",
-	"run", "clear", "help", "pkg", "launch", "start", "apps", NULL };
+static const char *CMDS[] = { "ls", "cd", "pwd", "cat", "cp", "mv", "rm", "mkdir", "rmdir", "edit", "view", "files", "open",
+	"run", "clear", "help", "pkg", "launch", "start", "boot", NULL };
 
 // "cp a.txt b" -> cp("a.txt","b"), when the first word is a command and the line doesn't look like Lua
 static bool as_command(const char *line, luaL_Buffer *b) {
@@ -242,6 +259,8 @@ static void finish(Sh *s) {
 	luaL_unref(s->L, LUA_REGISTRYINDEX, s->co_ref);
 	s->co = NULL;
 	s->stop = false;
+	s->app[0] = 0;
+	s->shown = false;
 	lua_gc(s->L, LUA_GCCOLLECT);
 }
 
@@ -264,13 +283,14 @@ static void run_line(Sh *s, const char *line) {
 		luaL_pushresult(&b);
 	}
 	const char *code = cmd ? lua_tostring(L, -1) : line;
+	if (!strncmp(code, "bento.app(", 10) && snprintf(s->app, sizeof s->app, "%s", code) >= (int)sizeof s->app) s->app[0] = 0;   // cut short: not kept
 	char *ret = malloc(strlen(line) + 8);
 	sprintf(ret, "return %s", line);
 	int st = cmd ? luaL_loadbuffer(L, code, strlen(code), "=shell")
 		: luaL_loadbuffer(L, ret, strlen(ret), "=shell") == LUA_OK ? LUA_OK
 		: (lua_pop(L, 1), luaL_loadbuffer(L, line, strlen(line), "=shell"));
 	free(ret);
-	if (st != LUA_OK) { sh_print(s, lua_tostring(L, -1)); lua_settop(L, 0); return; }
+	if (st != LUA_OK) { sh_print(s, lua_tostring(L, -1)); lua_settop(L, 0); s->app[0] = 0; return; }
 	s->co = lua_newthread(L);
 	lua_pushvalue(L, -2);
 	lua_xmove(L, s->co, 1);
@@ -292,6 +312,7 @@ static bool sh_step(Sh *s) {   // runs a slice of the line; true when it has fin
 	chdir(s->cwd);
 	int nres = 0, st = lua_resume(s->co, s->L, 0, &nres);
 	getcwd(s->cwd, sizeof s->cwd);
+	if (s->win) wm_cmd(s->win, "shell %s", s->cwd);
 	u64 dt = osGetTime() - now;
 	if (dt > 250 && st == LUA_YIELD) {   // one slice that ran long: a C call that blocked. Where the script is now
 		lua_Debug ar;
@@ -350,9 +371,6 @@ static void sh_key(Win *w, int k) {
 		s->line[0] = 0;
 		break;
 	}
-	case K_BACK: if (s->cur) { memmove(s->line + s->cur - 1, s->line + s->cur, s->len - s->cur + 1); s->cur--; s->len--; } break;
-	case K_LEFT: if (s->cur) s->cur--; break;
-	case K_RIGHT: if (s->cur < s->len) s->cur++; break;
 	case K_ESC: s->len = s->cur = 0; s->line[0] = 0; break;
 	case K_UP: case K_DOWN:
 		s->hpos += k == K_UP ? -1 : 1;
@@ -362,12 +380,8 @@ static void sh_key(Win *w, int k) {
 		s->len = s->cur = strlen(s->line);
 		break;
 	default:
-		if (k == K_TAB) k = ' ';
-		if (k >= ' ' && k < 0x7f && s->len < (int)sizeof s->line - 1) {
-			memmove(s->line + s->cur + 1, s->line + s->cur, s->len - s->cur + 1);
-			s->line[s->cur++] = k;
-			s->len++;
-		}
+		line_key(s->line, sizeof s->line, &s->cur, k);
+		s->len = strlen(s->line);
 	}
 }
 
@@ -429,8 +443,7 @@ static Sh *sh_new(void) {
 	if (luaL_loadbuffer(s->L, (const char *)prelude_lua, prelude_lua_size, "=bento") || lua_pcall(s->L, 0, 0, 0))
 		sh_print(s, lua_tostring(s->L, -1));
 	lua_settop(s->L, 0);
-	chdir("sdmc:/");   // launched without a path (Azahar), the cwd is a bare "/"
-	if (!getcwd(s->cwd, sizeof s->cwd)) strcpy(s->cwd, "sdmc:/");
+	strcpy(s->cwd, "sdmc:/");   // sh_step goes there; a chdir here would move the shell that is starting this one
 	return s;
 }
 
@@ -444,8 +457,16 @@ void shell_open(const char *cmd) {
 	Sh *s = sh_new();
 	sh_print(s, "BENTO shell, " LUA_RELEASE ". Type help.");
 	s->win = wm_open(&SHELL, s, "Shell", 300, 180);
+	wm_cmd(s->win, "shell %s", s->cwd);
 	ui_want_keys();
 	if (cmd) type_line(s, cmd);
+}
+
+void shell_open_in(const char *dir) {
+	shell_open(NULL);
+	Sh *s = wm_top()->st;
+	snprintf(s->cwd, sizeof s->cwd, "%s", dir);
+	wm_cmd(s->win, "shell %s", s->cwd);
 }
 
 // ---- background tasks: a shell with no window (start, the Apps tile). One that prints anything, or fails, gets a
@@ -458,6 +479,19 @@ bool shell_start(const char *cmd) {
 	if (nbg == MAX_BG) return false;
 	Sh *s = sh_new();
 	run_line(s, cmd);   // no window to type into: straight in, no echo, so only the task's own output counts
+	bg[nbg++] = s;
+	return true;
+}
+
+bool shell_restore(const char *app, const Place *at) {
+	if (nbg == MAX_BG || strncmp(app, "bento.app(", 10)) return false;
+	Sh *s = sh_new();
+	s->at = *at;
+	lua_getglobal(s->L, "bento");   // APP.restored: it's back, not asked for (music doesn't start playing)
+	lua_pushboolean(s->L, 1);
+	lua_setfield(s->L, -2, "restored");
+	lua_settop(s->L, 0);
+	run_line(s, app);
 	bg[nbg++] = s;
 	return true;
 }

@@ -37,32 +37,27 @@ static void set_panel(int p) {
 	panel = p;
 }
 
-// ---- MENU: the launcher tiles
-typedef struct { const char *name, *what; } Tile;
-static const Tile TILES[] = {
-	{ "Files", "the SD card" }, { "3DS apps", "sdmc:/3ds" }, { "Shell", "Lua and files" },
-	{ "Notes", "a scratch file" }, { "Apps", "installed packages" }, { "Packages", "from the share" },
-	{ "About", "this console" }, { "Close all", "every window" }, { "Exit", "back to HOME" },
-};
-#define NTILES (int)(sizeof TILES / sizeof *TILES)
-#define TILE_W 100
-#define TILE_H 52
+int ui_panel(int p) { if (p >= 0 && p < P_COUNT) set_panel(p); return panel; }
+void ui_desk(void) { set_panel(P_DESK); }
 
-static void tile_pos(int i, int *x, int *y) { *x = 7 + (i % 3) * (TILE_W + 4); *y = 28 + (i / 3) * (TILE_H + 4); }
+// ---- MENU: what BENTO's own tiles do (menu.c has them in this order, and starts the packages' ones itself)
+static bool ended;   // the session is kept already
 
 static void launch(int i) {
-	blog("launch %s", TILES[i].name);
+	static const char *NAMES[] = { "Files", "3DS apps", "Shell", "Notes", "Trash", "Packages", "About", "Close all", "Exit" };
+	blog("launch %s", NAMES[i]);
 	switch (i) {
 	case 0: files_open("sdmc:/"); break;
 	case 1: files_open("sdmc:/3ds"); break;
 	case 2: shell_open(NULL); return;                  // these three bring up the keyboard
 	case 3: editor_open(BENTO_DIR "/notes.txt"); return;
-	case 4: shell_start("apps()"); break;
+	case 4: files_open(TRASH); break;
 	case 5: shell_open("pkg"); return;
 	case 6: about_open(); break;
 	case 7: case 8:   // unsaved work stays open (its window says so); Exit goes only when everything closed
+		if (i == 8) session_end();   // with the windows still there
 		for (int w = nwins - 1; w >= 0; w--) if (w < nwins) wm_try_close(wins[w]);
-		if (i == 8 && !nwins) quit_now = true;
+		if (i == 8 && !nwins) quit_now = ended = true;
 		if (nwins) set_panel(P_DESK);
 		return;
 	}
@@ -73,7 +68,9 @@ void ui_want_keys(void) { set_panel(P_KEYS); }
 
 // ---- launching a .3dsx: Luma3DS's homebrew loader (the "hb:ldr" port) is told the file and its argv, then BENTO
 // restarts its own title, which the loader turns into that program, as the Homebrew Launcher does. Not in Azahar.
-static char launch_path[256], self_path[256] = "sdmc:/3ds/bento.3dsx";   // ours, from argv[0] when the loader gives one
+static char launch_path[256];
+char self_path[256] = "sdmc:/3ds/bento.3dsx";   // ours, from argv[0] when the loader gives one
+#define BOOT_3DSX "sdmc:/boot.3dsx"             // what the loader starts when nobody told it what: after a program ends, or at power-on
 
 static Result hbldr_buf(Handle h, u32 cmd, const void *buf, u32 size) {
 	u32 *c = getThreadCommandBuffer();
@@ -249,6 +246,10 @@ static void music_touch(bool down, bool held, int x, int y) {   // every frame o
 	if (y >= VOL_Y && y < VOL_Y + 28 && x >= BAR_X + BAR_W - 46) music_volume(0.25f);
 }
 
+#define ACT_W 53     // the focused window's buttons under DESK
+#define ACT_Y 208
+static bool apps_full;
+
 static void render(void) {
 	C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
 	C2D_TargetClear(top, C_DESK);
@@ -261,16 +262,8 @@ static void render(void) {
 	taskbar();
 	const char *hint = "";
 	if (panel == P_MENU) {
-		for (int i = 0; i < NTILES; i++) {
-			int x, y;
-			tile_pos(i, &x, &y);
-			C2D_DrawRectSolid(x + 2, y + 2, 0.5f, TILE_W, TILE_H, C_SHADOW);
-			C2D_DrawRectSolid(x, y, 0.5f, TILE_W, TILE_H, C_WIN);
-			C2D_DrawRectSolid(x, y, 0.5f, 4, TILE_H, i == 8 ? C_TITLE : C_DIR);
-			font_text(&font_big, x + 10, y + 12, TILES[i].name, C_INK);
-			font_text(&font_small, x + 10, y + 30, TILES[i].what, C_DIM);
-		}
-		hint = "tap to open.  START closes the menu.";
+		menu_draw();
+		hint = apps_full ? "too many apps are running: close one first." : "tap to open.  START closes the menu.";
 	} else if (panel == P_MUSIC) {
 		music_panel();
 		hint = "tap or drag the bar to jump.";
@@ -281,9 +274,18 @@ static void render(void) {
 		kbd_draw();
 		hint = "keys go to the focused window.  Y hides.";
 	}
-	C2D_DrawRectSolid(0, 240 - 22, 0.5f, 320, 22, C_BAR);
-	font_text(&font_small, 4, 240 - 20, hint, C_BARTEXT);
-	font_text(&font_small, 4, 240 - 10, "L/R window  \xe2\x97\x8b move  SEL max  X close  Y keys", C_DIM);
+	Win *t = wm_top();
+	if (panel == P_DESK && t && t->app->button) {   // the focused window's buttons, where the hints are otherwise
+		const char *l;
+		for (int i = 0; (l = t->app->button(t, i, false)); i++) {
+			C2D_DrawRectSolid(1 + i * ACT_W, ACT_Y, 0.5f, ACT_W - 2, 240 - ACT_Y - 1, C_WIN);
+			font_text(&font_big, 1 + i * ACT_W + (ACT_W - 2 - 6 * (int)strlen(l)) / 2, ACT_Y + 11, l, C_INK);
+		}
+	} else {
+		C2D_DrawRectSolid(0, 240 - 22, 0.5f, 320, 22, C_BAR);
+		font_text(&font_small, 4, 240 - 20, hint, C_BARTEXT);
+		font_text(&font_small, 4, 240 - 10, "L/R window  \xe2\x97\x8b move  SEL max  X close  Y keys", C_DIM);
+	}
 	C3D_FrameEnd(0);
 }
 
@@ -413,10 +415,12 @@ int main(int argc, char **argv) {
 	blog("start: net %llu ms", osGetTime() - t0);
 	hidSetRepeatParameters(24, 4);   // frames: start after 0.4 s, then 15 a second
 	auto_load();
-	files_open("sdmc:/");
-	blog("start: files %llu ms", osGetTime() - t0);
+	hidScanInput();
+	if (!session_start(hidKeysHeld() & KEY_L)) files_open("sdmc:/");
+	blog("start: windows %llu ms", osGetTime() - t0);
+	if (!strcasecmp(self_path, BOOT_3DSX)) shell_start("boot check");   // a newer BENTO in 3ds/ replaces this copy
 
-	bool touching = false;
+	bool touching = false, on_desk = false;   // on_desk: this touch began on the desktop in miniature
 	u64 last_frame = osGetTime();
 	while (aptMainLoop() && !quit_now) {
 		hidScanInput();
@@ -441,17 +445,18 @@ int main(int argc, char **argv) {
 		}
 		if (t_held) {
 			if (t_down && ty < 20) taskbar_tap(tx);
-			else if (panel == P_DESK && (t_down || touching)) desk_touch(t_down, tx, ty);
-			else if (panel == P_MENU && t_down)
-				for (int i = 0; i < NTILES; i++) {
-					int x, y;
-					tile_pos(i, &x, &y);
-					if (tx >= x && tx < x + TILE_W && ty >= y && ty < y + TILE_H) launch(i);
-				}
+			else if (panel == P_DESK && t_down && ty >= ACT_Y && wm_top() && wm_top()->app->button) wm_top()->app->button(wm_top(), (tx - 1) / ACT_W, true);
+			else if (panel == P_DESK && (t_down || (touching && on_desk))) { desk_touch(t_down, tx, ty); on_desk = true; }
+			else if (panel == P_MENU && t_down) {
+				int i = menu_tap(tx, ty);
+				apps_full = i == MENU_FULL;
+				if (i >= 0) launch(i); else if (i == MENU_APP) set_panel(panel_before_menu);
+			}
 			else if (panel == P_KEYS && t_down) kbd_touch(tx, ty);
 		}
 		if (panel == P_MUSIC && !(t_down && ty < 20)) music_touch(t_down, t_held, tx, ty);
 		touching = t_held;
+		if (!t_held) on_desk = false;
 		static bool was_on;   // a song starting brings up the MUSIC panel (not over the keyboard)
 		char mnow[8];
 		bool on = music_now(mnow, sizeof mnow);
@@ -473,6 +478,7 @@ int main(int argc, char **argv) {
 		auto_step();
 		wm_tick();
 		shell_tick_bg();
+		session_tick();
 		if (launch_path[0]) { aptSetChainloaderToSelf(); break; }   // ponytail: untested until hardware (no hb:ldr in Azahar)
 		render();
 		beta_frame();
@@ -480,6 +486,9 @@ int main(int argc, char **argv) {
 		if (now - last_frame > 250) blog("slow frame: %llu ms (%d running, top: %s)", now - last_frame, shells_busy, wm_top() ? wm_top()->title : "-");
 		last_frame = now;
 	}
+	op_exit();
+	if (!ended) session_end();   // HOME, the power button, or a program starting: the windows come back next time
+	if (quit_now && !strcasecmp(self_path, BOOT_3DSX)) { blog("exit: to the HOME Menu"); aptClearChainloader(); }   // or the loader would start boot.3dsx again: us
 	blog("quit");
 	beta_close();
 	if (logfile) fclose(logfile);

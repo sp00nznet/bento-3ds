@@ -1,7 +1,9 @@
-// The step-1 apps: Files (browse the SD card), Viewer (text, or hex for binaries) and About (the console).
+// The step-1 apps: Files (the SD card: open, copy, move, rename, delete), Viewer (text, or hex for binaries) and
+// About (the console).
 #include "bento.h"
 #include <dirent.h>
 #include <malloc.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,6 +29,31 @@ bool is_text(const char *path, long max) {
 	return size <= max && !memchr(b, 0, n);
 }
 
+// ---------------------------------------------------------------- what opens what
+// ponytail: our own packages by name; an opens= line in PKG when somebody else's package wants a kind of file
+static const struct { const char *ext, *app; } OPENS[] = {
+	{ "mp3", "music" }, { "ogg", "music" }, { "m3u", "music" },
+	{ "cbz", "comics" }, { "cbr", "comics" }, { "cb7", "comics" }, { "zip", "comics" }, { "rar", "comics" }, { "7z", "comics" },
+	{ "jpg", "comics" }, { "jpeg", "comics" }, { "png", "comics" }, { "epub", "books" },
+};
+
+bool file_open(const char *path, char *why, size_t n) {
+	const char *app = NULL, *dot = strrchr(path, '.');
+	for (unsigned i = 0; dot && i < sizeof OPENS / sizeof *OPENS; i++) if (!strcasecmp(dot + 1, OPENS[i].ext)) app = OPENS[i].app;
+	if (!app) { editor_open(path); return true; }
+	char q[1200], main_lua[96];
+	struct stat st;
+	snprintf(main_lua, sizeof main_lua, BENTO_DIR "/apps/%s/main.lua", app);
+	if (stat(main_lua, &st)) { snprintf(why, n, "needs the %s package", app); return false; }
+	size_t o = snprintf(q, sizeof q, "bento.app(\"%s\",\"", app);   // the name goes in as a Lua string: any character may be in it
+	for (const char *p = path; *p && o < sizeof q - 8; p++)
+		o += (unsigned char)*p < ' ' || *p == '"' || *p == '\\' ? sprintf(q + o, "\\%03d", (unsigned char)*p) : sprintf(q + o, "%c", *p);
+	strcpy(q + o, "\")");
+	blog("open %s with %s", path, app);
+	if (!shell_start(q)) { snprintf(why, n, "too many apps are running"); return false; }
+	return true;
+}
+
 // ---------------------------------------------------------------- Files
 #define MAX_ENT 2000   // ponytail: a fixed cap; a folder with more shows the first 2000 and says so
 typedef struct { char name[256]; bool dir; } Ent;
@@ -35,12 +62,32 @@ typedef struct {
 	Ent *e;
 	int n, sel, top;
 	bool more;
-	char info[48];      // the selected entry's size, read once per selection
+	char info[96];      // the selected entry's size, read once per selection
 	int info_for;
+	bool say;           // info is a message: it has the line to itself until the next key
 	char jump[16];      // type-to-jump prefix
-	int arm;            // a .3dsx asked to launch once: index+1, so A again starts it
+	int arm;            // something asked for once (index+1, or ARM_*), so the same again does it
 	u64 jump_t;
+	int ask;            // B_RENAME, B_FOLDER: a name is being typed, into in
+	char in[256];
+	int cur;
+	u32 gen;            // op_gen when the list was read
+	bool mine;          // this window asked for the operation that's running: it says how it went
 } Files;
+enum { B_COPY, B_CUT, B_PASTE, B_RENAME, B_DELETE, B_FOLDER, B_COUNT };
+enum { ARM_ERASE = -1, ARM_EMPTY = -2 };
+static char clip[640];   // the file Copy or Cut took
+static bool clip_cut;
+
+static void say(Files *f, const char *fmt, ...) {
+	va_list ap;
+	va_start(ap, fmt);
+	vsnprintf(f->info, sizeof f->info, fmt, ap);
+	va_end(ap);
+	f->info_for = f->sel;
+	f->say = true;
+	blog("files: %s", f->info);
+}
 
 static int ent_cmp(const void *a, const void *b) {
 	const Ent *x = a, *y = b;
@@ -55,8 +102,9 @@ static void join(char *out, size_t n, const char *dir, const char *name) {
 
 static void files_load(Win *w, Files *f, const char *select) {
 	f->n = f->sel = f->top = 0;
-	f->more = false;
+	f->more = f->say = false;
 	f->info_for = -1;
+	f->gen = op_gen;
 	f->jump[0] = 0;
 	DIR *d = opendir(f->path);
 	if (d) {
@@ -74,6 +122,7 @@ static void files_load(Win *w, Files *f, const char *select) {
 		for (int i = 0; i < f->n; i++) if (!strcmp(f->e[i].name, select)) f->sel = i;
 	const char *base = strrchr(f->path, '/');
 	wm_title(w, "Files - %s", base && base[1] ? base + 1 : f->path);
+	wm_cmd(w, "files %s", f->path);
 }
 
 static void files_draw(Win *w) {
@@ -92,6 +141,7 @@ static void files_draw(Win *w) {
 	if (!f->n) wtext(w, 1, 1, "(empty)", C_DIM);
 	if (f->n && f->info_for != f->sel) {
 		f->info_for = f->sel;
+		f->say = false;
 		struct stat st;
 		char p[400];
 		join(p, sizeof p, f->path, f->e[f->sel].name);
@@ -99,15 +149,143 @@ static void files_draw(Win *w) {
 		else if (!stat(p, &st)) human(f->info, sizeof f->info, st.st_size);
 		else f->info[0] = 0;
 	}
-	char foot[96];
-	snprintf(foot, sizeof foot, "%d of %d%s  %s", f->n ? f->sel + 1 : 0, f->n, f->more ? "+" : "", f->n ? f->info : "");
-	wtext(w, 0, wrows(w) - 1, foot, C_DIM);
+	char foot[320];
+	if (f->ask) {   // the name being typed, its end in view
+		int cols = wcols(w), at = snprintf(foot, sizeof foot, "%s: %s", f->ask == B_RENAME ? "new name" : "folder", f->in) - (int)strlen(f->in) + f->cur;
+		int off = at >= cols ? at - cols + 1 : 0;   // ponytail: counts bytes, so the cursor is off after accented letters
+		wbar(w, wrows(w) - 1, C_SEL);
+		wtext(w, 0, wrows(w) - 1, foot + off, C_INK);
+		if (w == wm_top() && osGetTime() / 500 % 2 == 0)
+			C2D_DrawRectSolid(w->x + 3 + (at - off) * wcw(w), w->y + 14 + (wrows(w) - 1) * wch(w) - 1, 0.5f, 1, wch(w), C_TITLE);
+		return;
+	}
+	if (f->say) snprintf(foot, sizeof foot, "%s", f->info);
+	else if (!op_busy(foot, sizeof foot))
+		snprintf(foot, sizeof foot, "%d of %d%s  %s", f->n ? f->sel + 1 : 0, f->n, f->more ? "+" : "", f->n ? f->info : "");
+	wtext(w, 0, wrows(w) - 1, foot, f->say ? C_TITLE : C_DIM);
+}
+
+// ---- the buttons under DESK, and Ctrl+C X V R D N on the keyboard
+static bool in_trash(const char *p) { return !strcasecmp(p, TRASH) || path_inside(p, TRASH); }
+
+static void op(Files *f, int kind, const char *from, const char *to) {
+	char err[64];
+	if (!op_start(kind, from, to, err, sizeof err)) { say(f, "%s", err); return; }
+	f->mine = true;
+	f->say = false;
+}
+
+static void files_do(Win *w, int b) {
+	Files *f = w->st;
+	char p[640] = "", to[900];
+	const char *name = f->n ? f->e[f->sel].name : "";
+	int arm = f->arm;
+	f->arm = f->ask = 0;
+	f->jump[0] = 0;
+	bool trash = in_trash(f->path);
+	if (f->n) join(p, sizeof p, f->path, name);
+	else if (b != B_PASTE && b != B_FOLDER) { say(f, "nothing here"); return; }
+	switch (b) {
+	case B_COPY: case B_CUT:
+		if (b == B_CUT && path_fixed(p)) { say(f, "the console needs that where it is"); break; }
+		strcpy(clip, p);
+		clip_cut = b == B_CUT;
+		say(f, "%s %.24s; now Paste", clip_cut ? "moving" : "copying", name);
+		break;
+	case B_PASTE: {
+		if (!clip[0]) { say(f, "nothing to paste: Copy or Cut first"); break; }
+		const char *base = strrchr(clip, '/') + 1;
+		join(to, sizeof to, f->path, base);
+		if (clip_cut && !strcasecmp(to, clip)) { say(f, "it's here already"); break; }
+		op(f, clip_cut ? OP_MOVE : OP_COPY, clip, to);
+		if (clip_cut && f->mine) clip[0] = 0;
+		break;
+	}
+	case B_RENAME:
+		if (path_fixed(p)) { say(f, "the console needs that where it is"); break; }
+		snprintf(f->in, sizeof f->in, "%s", name);
+		f->cur = strlen(f->in);
+		f->ask = b;
+		ui_want_keys();
+		break;
+	case B_DELETE:
+		if (!trash) { join(to, sizeof to, TRASH, name); op(f, OP_TRASH, p, to); }
+		else if (arm != ARM_ERASE) { f->arm = ARM_ERASE; say(f, "again: gone for good, %.20s", name); }
+		else op(f, OP_ERASE, p, "");
+		break;
+	case B_FOLDER:
+		if (trash) {
+			if (!f->n) say(f, "the Trash is empty");
+			else if (arm != ARM_EMPTY) { f->arm = ARM_EMPTY; say(f, "again: erases everything in the Trash"); }
+			else op(f, OP_ERASE, TRASH, "");
+			break;
+		}
+		f->in[0] = f->cur = 0;
+		f->ask = b;
+		ui_want_keys();
+	}
+}
+
+static const char *files_button(Win *w, int i, bool tap) {
+	static const char *L[] = { "Copy", "Cut", "Paste", "Rename", "Delete", "Folder" };
+	Files *f = w->st;
+	if (op_busy(NULL, 0)) {
+		if (i) return NULL;
+		if (tap) op_stop();
+		return "Stop";
+	}
+	if (i < 0 || i >= B_COUNT) return NULL;
+	if (tap) files_do(w, i);
+	bool trash = in_trash(f->path);
+	return trash && i == B_DELETE ? "Erase" : trash && i == B_FOLDER ? "Empty" : L[i];
+}
+
+static void ask_key(Files *f, int k) {   // the name for Rename or Folder
+	if (k == K_ESC) { f->ask = 0; ui_desk(); return; }
+	if (k != K_ENTER) { line_key(f->in, sizeof f->in, &f->cur, k); return; }
+	size_t l = strlen(f->in);
+	if (!l || strpbrk(f->in, "\\/:*?\"<>|") || f->in[l - 1] == '.' || f->in[l - 1] == ' ') {   // FAT's rules
+		blog("files: bad name %s", f->in);
+		snprintf(f->info, sizeof f->info, "a name can't be empty, end in . or space, or have \\/:*?\"<>|");
+		f->info_for = f->sel;
+		f->say = true;
+		f->ask = 0;
+		ui_desk();
+		return;
+	}
+	char p[640], to[640];
+	join(to, sizeof to, f->path, f->in);
+	if (f->ask == B_RENAME) join(p, sizeof p, f->path, f->e[f->sel].name);
+	if (f->ask == B_RENAME && !strcmp(p, to)) say(f, "the same name");
+	else op(f, f->ask == B_RENAME ? OP_RENAME : OP_MKDIR, f->ask == B_RENAME ? p : "", to);
+	f->ask = 0;
+	ui_desk();
+}
+
+static void files_tick(Win *w) {   // an operation ended: read the folder again, and say how it went
+	Files *f = w->st;
+	if (f->gen == op_gen || op_busy(NULL, 0) || f->ask) return;
+	int was = f->sel;
+	char name[256];
+	const char *made, *res = op_result(&made);
+	size_t l = strlen(f->path);
+	bool here = !strncmp(made, f->path, l) && !strchr(made + l + (f->path[l - 1] != '/'), '/');   // what it made is in this folder
+	snprintf(name, sizeof name, "%s", here ? strrchr(made, '/') + 1 : f->n ? f->e[was].name : "");
+	files_load(w, f, name);
+	if (!f->sel && f->n && strcmp(f->e[0].name, name)) f->sel = was < f->n ? was : f->n - 1;   // it went: stay about there
+	if (f->mine) say(f, "%s", res);
+	f->mine = false;
 }
 
 static void files_key(Win *w, int k) {
 	Files *f = w->st;
 	int page = wrows(w) - 3;
+	if (f->ask) { ask_key(f, k); return; }
+	static const char CTRL[] = { 'c' & 31, 'x' & 31, 'v' & 31, 'r' & 31, 'd' & 31, 'n' & 31 };   // the buttons' order
+	for (int i = 0; i < B_COUNT; i++) if (k == CTRL[i]) { files_button(w, i, true); return; }
 	if (k != K_ENTER) f->arm = 0;
+	if (k >= K_UP) f->jump[0] = 0;   // a name typed after this is a new one
+	if (f->say) f->info_for = -1;   // the message has been seen
 	switch (k) {
 	case K_UP: if (f->sel > 0) f->sel--; break;
 	case K_DOWN: if (f->sel < f->n - 1) f->sel++; break;
@@ -119,13 +297,18 @@ static void files_key(Win *w, int k) {
 		join(p, sizeof p, f->path, f->e[f->sel].name);
 		size_t pl = strlen(p);
 		if (!f->e[f->sel].dir && pl > 5 && !strcasecmp(p + pl - 5, ".3dsx")) {   // launching closes BENTO: ask once
-			if (f->arm != f->sel + 1) { f->arm = f->sel + 1; snprintf(f->info, sizeof f->info, "A again starts it; BENTO closes"); f->info_for = f->sel; break; }
+			if (f->arm != f->sel + 1) { f->arm = f->sel + 1; say(f, "A again starts it; BENTO closes"); break; }
 			char err[96];
-			if (!ui_launch(p, false, err, sizeof err)) { snprintf(f->info, sizeof f->info, "%.47s", err); f->info_for = f->sel; }
+			if (!ui_launch(p, false, err, sizeof err)) say(f, "%.90s", err);
 			f->arm = 0;
 			break;
 		}
-		if (!f->e[f->sel].dir) { editor_open(p); break; }
+		if (!f->e[f->sel].dir) {
+			char why[64];
+			if (f->arm == f->sel + 1) { f->arm = 0; viewer_open(p); break; }   // asked again: as it is, bytes and all
+			if (!file_open(p, why, sizeof why)) { f->arm = f->sel + 1; say(f, "%s (A: its bytes)", why); }
+			break;
+		}
 		if (strlen(p) >= sizeof f->path) break;
 		strcpy(f->path, p);
 		files_load(w, f, NULL);
@@ -155,7 +338,7 @@ static void files_key(Win *w, int k) {
 }
 
 static void files_close(Win *w) { Files *f = w->st; free(f->e); free(f); }
-static const App FILES = { files_draw, files_key, files_close };
+static const App FILES = { files_draw, files_key, files_close, NULL, files_tick, files_button };
 
 void files_open(const char *path) {
 	Files *f = calloc(1, sizeof *f);
@@ -247,6 +430,7 @@ void viewer_open(const char *path) {
 	}
 	const char *base = strrchr(path, '/');
 	Win *w = wm_open(&VIEWER, v, "", 300, 180);
+	wm_cmd(w, "view %s", path);
 	wm_title(w, "%s - %s", f ? "View" : "Can't open", base ? base + 1 : path);
 }
 
@@ -289,5 +473,5 @@ void about_open(void) {
 		snprintf(sd_line, sizeof sd_line, "sd card   %s free of %s", a, b);
 	} else snprintf(sd_line, sizeof sd_line, "sd card   not readable");
 	for (int i = 0; i < nwins; i++) if (wins[i]->app == &ABOUT) { wm_focus(wins[i]); return; }
-	wm_open(&ABOUT, NULL, "About BENTO", 220, 130);
+	wm_cmd(wm_open(&ABOUT, NULL, "About BENTO", 220, 130), "about");
 }

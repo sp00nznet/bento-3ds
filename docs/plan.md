@@ -32,11 +32,23 @@ not a new kernel (path C) or a Linux distro (path A; linux-3ds still lacks a dep
    from 70 s to 1-3 s on the hardware). *0.8.2*: the `nedflix` package (the Nedflix player's .3dsx, launched with
    BENTO's path as argv[1]; Nedflix starts BENTO again when you quit it).
 
+6. **More like an OS**: *0.9.0* (2026-12-24): BENTO as boot.3dsx (`boot on`: power on into it, programs come back to
+   it), Files opens each kind of file in its app and copies, moves, renames and deletes (a Trash; one worker thread, so
+   a slow card can't freeze the desktop), installed apps as tiles with icons, and the session (windows come back; a
+   start that goes down within 10 s isn't tried twice). *Next, 0.10*: notifications any app can send, a task manager
+   (what's running, its memory, stop it), one clipboard for the Editor, Shell, Files and prompts, and Settings
+   (colors, wallpaper, what starts with BENTO, brightness). Then the finish: a boot splash, a few UI sounds, a lock
+   screen with a clock, a screenshot button.
+
 Later, when it should sit on the HOME Menu: a CIA build (makerom, as bone did) with a banner.
 
 Ideas next: IRC over TLS (6697) now that bento.tls exists; VNC's faster encodings (CopyRect, hextile) and the
 stylus as its mouse; an image viewer on canvases; a CIA build.
 
+Known gaps in 0.9.0: autoboot, the return to BENTO and Exit from boot.3dsx are read from Luma3DS's and libctru's source
+and not yet run on a console; what opens what is a table of our own packages in apps.c; one file or folder at a time
+(no marking several); the Trash doesn't know where a thing came from; an erase can't be stopped partway; a reopened app
+starts over (no scroll places); the Editor comes back with what was saved, not what wasn't; five menu tabs (36 apps).
 Known gaps in 0.6.0: songs stream from the SD card and the share at any length (0.6.1), but an http:// song is
 fetched whole first (32 MB at most); long MP3s seek by bytes (exact for constant bitrate, close for variable); no tags (the file name is the title); closing the lid sleeps, which pauses
 the music; on an Old 3DS the MP3 decoder's speed is untested (log.txt says "underrun" if it can't keep up).
@@ -56,8 +68,7 @@ VNC is raw pixels only, so a busy remote screen is slow over Wi-Fi; a background
 stopped except by closing BENTO; an app started from a shell holds that shell (use start or the Apps tile).
 From 0.3.0: package versions are compared as "different", not "newer" (republishing an older version
 downgrades); no dependencies between packages; each NFS file is its own mount (about 0.8 s a file).
-Earlier ones: redraws every frame (fine for now; draw only on change if battery life suffers); Files has no
-delete/rename/copy of its own (the shell does them); the shell has no Tab completion and command arguments can't hold
+Earlier ones: redraws every frame (fine for now; draw only on change if battery life suffers); the shell has no Tab completion and command arguments can't hold
 spaces (use the Lua form, `cp("a b.txt", "c")`); the Editor has no search, undo or Save As; a busy script gets 8 ms a
 frame, so the desktop runs at about half speed while one works; the circle pad's move speed is a guess until it's
 tried on hardware.

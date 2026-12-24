@@ -89,8 +89,8 @@ class Gemini(socketserver.StreamRequestHandler):
         self.wfile.write(gemini_answer(url).encode())
 
 
-# ---- VNC: an 800x600 desktop in four coloured quarters with a white grid every 100 px. 5900 has no password,
-# 5901 wants "bento". A click paints a black square and sends the change. Everything the viewer does is logged to
+# ---- VNC: an 800x600 desktop in four coloured quarters with a white grid every 100 px. 5940 has no password,
+# 5941 wants "bento" (displays 40 and 41: 5900 may be this PC's real VNC server). A click paints a black square and sends the change. Everything the viewer does is logged to
 # LOG.vnc ("ptr x y mask", "key down sym", "req full|incr x y w h", "auth ok|bad").
 FBW, FBH = 800, 600
 
@@ -233,7 +233,7 @@ if __name__ == "__main__":
     import os
     open(LOG, "w").close()
     open(LOG + ".vnc", "w").close()
-    for port, handler in ((7070, Gopher), (6667, Irc), (5900, Vnc), (5901, VncPassword)):
+    for port, handler in ((7070, Gopher), (6667, Irc), (5940, Vnc), (5941, VncPassword)):
         threading.Thread(target=Server((H, port), handler).serve_forever, daemon=True).start()
     # two Gemini capsules with their own certificates: 1965 for a normal visit, 1966 for "the certificate changed"
     fps = []

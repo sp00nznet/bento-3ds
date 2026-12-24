@@ -66,6 +66,7 @@ function rmdir(p) try(B.rmdir(abs(p))) end
 function edit(p) B.edit(abs(p)) end
 function view(p) B.view(abs(p)) end
 function files(p) B.files(abs(p)) end
+function open(p) B.open(abs(p)) end   -- in the app its kind of file belongs to, as A in Files does
 function run(p) return dofile(abs(p)) end
 function launch(p, back) B.launch(abs(p), back) end   -- a .3dsx; BENTO closes and it starts (needs Luma3DS); back: BENTO's path as its argv[1]
 function clear() B.clear() end
@@ -145,7 +146,8 @@ local function install(e)
   v = try(io.open(tmp .. '/ABOUT', 'w')) v:write(e.about, '\n') v:close()
   rmtree(dst)   -- the old copy goes only once the new one is complete
   try(os.rename(tmp, dst))
-  print(e.name .. ' ' .. e.ver .. ' installed. Type ' .. e.name .. ' to run it.')
+  B.rescan()   -- its tile
+  print(e.name .. ' ' .. e.ver .. ' installed. It is under Apps in the menu, or type ' .. e.name .. '.')
 end
 
 local function local_apps()
@@ -186,6 +188,7 @@ function pkg(cmd, name)
   elseif cmd == 'remove' then
     if not name or not installed(name) then error('not installed: ' .. tostring(name), 0) end
     try(rmtree(APPS .. '/' .. name))
+    B.rescan()
     print('removed ' .. name .. ' (its data in ' .. DATA .. '/' .. name .. ' stays)')
   elseif cmd == 'installed' then
     for _, n in ipairs(local_apps()) do print(('%-10s %s'):format(n, installed(n))) end
@@ -196,30 +199,67 @@ end
 
 function start(...) B.start(table.concat({ ... }, ' ')) end   -- run a line in the background (start irc)
 
--- the Apps tile: installed packages in a window; A starts one (in the background) and closes this
-function apps()
-  local w = B.window('Apps', 260, 160)
-  local list = local_apps()
-  for _, n in ipairs(list) do
-    local f, about = io.open(APPS .. '/' .. n .. '/ABOUT'), ''
-    if f then about = f:read('l') or '' f:close() end
-    w:add(('%-9s %s'):format(n, about), 'link')
-  end
-  if #list == 0 then w:add('No packages yet. Packages in the menu finds some.', 'dim') w:status('X closes') end
-  if #list > 0 then w:select(1) w:status('A starts it   B closes') end
-  while true do
-    local k = w:wait()
-    if k == nil or k == 'back' then w:close() return end
-    local i = w:select()
-    if k == 'up' and i > 1 then w:select(i - 1)
-    elseif k == 'down' and i < #list then w:select(i + 1)
-    elseif k == 'enter' and list[i] then B.start(list[i]) w:close() return end
+-- ---- boot: BENTO as sdmc:/boot.3dsx, the file Luma3DS's homebrew loader starts when nobody told it which: at
+-- power-on (with Luma's "Hbmenu autoboot"), and whenever a program started from BENTO ends. What was there (the
+-- Homebrew Launcher) is kept as sdmc:/3ds/hbmenu.3dsx, and `boot off` puts it back.
+-- ROOT/boot says it's ours: which file it was copied from, and its size then.
+local BOOT, NEW, KEPT, NOTE = 'sdmc:/boot.3dsx', 'sdmc:/boot.3dsx.new', 'sdmc:/3ds/hbmenu.3dsx', ROOT .. '/boot'
+local function size(p) local f = io.open(p, 'rb') if not f then return nil end local n = f:seek('end') f:close() return n end
+local function boot_note()
+  local f = io.open(NOTE)
+  if not f then return nil end
+  local src, n = f:read('l', 'l') f:close()
+  return src and (src:gsub('\r', '')), tonumber(n)
+end
+
+local function boot_on(src)
+  local from, had = boot_note()
+  local n = size(src)
+  local f = try(io.open(src, 'rb'))
+  local magic = f:read(4) f:close()
+  if magic ~= '3DSX' then error(src .. ' is not a .3dsx', 0) end
+  cp(src, NEW)
+  if size(NEW) ~= n then os.remove(NEW) error('the copy came out wrong (card full?); nothing has changed', 0) end
+  local there = size(BOOT)
+  if there and not (from and there == had) then   -- not our copy: somebody's launcher, so keep it
+    if from then os.remove(KEPT)                  -- a newer one than we kept
+    elseif size(KEPT) then os.remove(NEW) error(KEPT .. ' is in the way: move or rename it first', 0) end
+    local ok, e = os.rename(BOOT, KEPT)
+    if not ok then os.remove(NEW) error("can't move the old " .. BOOT .. ': ' .. e, 0) end
+  elseif there then try(os.remove(BOOT)) end
+  try(os.rename(NEW, BOOT))
+  f = try(io.open(NOTE, 'w')) f:write(src, '\n', n, '\n') try(f:close())
+end
+
+function boot(cmd)
+  local src, had = boot_note()
+  if cmd == 'on' then
+    src = src or B.self()
+    if src == BOOT then error('BENTO is ' .. BOOT .. ' already', 0) end
+    boot_on(src)
+    print('BENTO is ' .. BOOT .. ' now. Programs you start from it come back to it.')
+    if size(KEPT) then print('The Homebrew Launcher is ' .. KEPT .. ' (under 3DS apps).') end
+    print('To power on into it: hold SELECT while turning the console on, set "Hbmenu autoboot" to 3DS, press START.')
+  elseif cmd == 'off' then
+    if not src then error('BENTO is not set up as ' .. BOOT, 0) end
+    if size(BOOT) == had then try(os.remove(BOOT)) end   -- anything else there isn't ours to remove
+    if size(KEPT) and not size(BOOT) then try(os.rename(KEPT, BOOT)) end
+    os.remove(NOTE)
+    print(size(BOOT) and 'The Homebrew Launcher is ' .. BOOT .. ' again.' or 'There is no ' .. BOOT .. ' now.')
+    print('Set "Hbmenu autoboot" back to Off in Luma (hold SELECT at power-on) if you turned it on.')
+  elseif cmd == 'check' then   -- at each start from boot.3dsx: was the BENTO it came from updated?
+    local n = src and size(src)
+    if n and n ~= had then boot_on(src) print('BENTO was updated: the new one starts next time.') end
+  elseif cmd then error('boot [on|off]', 0)
+  else
+    print(src and 'on: ' .. BOOT .. ' is BENTO, from ' .. src or 'off: programs end in the Homebrew Launcher')
+    print('boot on   boot off')
   end
 end
 
 function B.app(name, ...)   -- run an installed package: APP holds its folders, arg its words
   local dir = APPS .. '/' .. name
-  APP = { name = name, dir = dir, data = DATA .. '/' .. name }
+  APP = { name = name, dir = dir, data = DATA .. '/' .. name, restored = B.restored }   -- restored: reopened with the session
   mkdirs(APP.data)
   arg = table.pack(...)
   local f = try(loadfile(dir .. '/main.lua'))
@@ -233,6 +273,7 @@ end
 
 function help() print([[
 files:  ls [dir]  cd [dir]  pwd  cat f  cp a b  mv a b  rm f  mkdir d  rmdir d
-apps:   edit f  view f  files [dir]  run f.lua  launch f.3dsx  pkg  apps  start app  (packages run by name)
+apps:   open f  edit f  view f  files [dir]  run f.lua  launch f.3dsx  pkg  start app  (packages run by name)
+bento:  boot (start BENTO at power-on)
 shell:  clear  help  sleep(ms)   Up/Down history, Ctrl+C stops, Ctrl+U/D scroll
 Anything else is Lua 5.4: 2^10, os.date(), for i=1,3 do print(i) end]]) end

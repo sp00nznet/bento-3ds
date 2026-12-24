@@ -239,6 +239,7 @@ void editor_open(const char *path) {
 		snprintf(e->msg, sizeof e->msg, "new file");
 	}
 	Win *w = wm_open(&EDITOR, e, "", 300, 180);
+	wm_cmd(w, "edit %s", e->path);
 	set_title(w, e);
 	ui_want_keys();
 }

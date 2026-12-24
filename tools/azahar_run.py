@@ -1,5 +1,6 @@
 """Drive BENTO in Azahar through its autopilot and keep the proof (after gibson-pocket-3ds/tools/azahar_run.py).
 
+    python tools/azahar_run.py all         every scenario, four Azahars side by side; a line for each, logs in build/tests/
     python tools/azahar_run.py tour        every step-1 feature, screenshots in docs/screenshots/
     python tools/azahar_run.py title       just boot it and grab the window
 
@@ -274,16 +275,15 @@ wait 300
 shot launch-refused
 button X
 button START
-tap 160 110
+tap 98 206
 wait 500
 shot apps-list
-button DOWN
-button DOWN
-button A
+tap 265 54
 idle
 wait 300
 shot apps-started
 button START
+tap 36 206
 tap 265 166
 """
 NET_EXPECT = [
@@ -303,7 +303,9 @@ NET_EXPECT = [
     r"\| launching needs Luma3DS's homebrew loader",
     r"launch refused: launching needs.*launch refused: launching needs",
     r"shot launch-refused \(3 windows, top: Files - bento ",
-    r"shot apps-list \(3 windows, top: Apps ",
+    r"menu: 3 apps in ",
+    r"shot apps-list \(2 windows, top: Shell ",
+    r"launch todo",                                    # the third tile
     r"\| nothing to do",
     r"shot apps-started \(3 windows, top: Shell ",
     r"launch Exit",
@@ -374,11 +376,11 @@ GEMINI_EXPECT = [
 ]
 
 # VNC against tools/fake_servers.py: the first frame, a click at a known spot, panning at the edge, keys mode,
-# a password login (5901, "bento", DES both ways: mbedtls here, cryptography there) and a wrong password.
+# a password login (5941, "bento", DES both ways: mbedtls here, cryptography there) and a wrong password.
 VNC = r"""wait 1000
 tap 265 54
 wait 300
-type vnc 127.0.0.1
+type vnc 127.0.0.1:40
 key Enter
 wait 5000
 shot vnc
@@ -430,13 +432,13 @@ key Enter
 wait 500
 button X
 idle
-type vnc 127.0.0.1:1 bento
+type vnc 127.0.0.1:41 bento
 key Enter
 wait 5000
 shot vnc-auth
 button X
 idle
-type vnc 127.0.0.1:1 wrong
+type vnc 127.0.0.1:41 wrong
 key Enter
 wait 3000
 shot vnc-wrong
@@ -767,20 +769,20 @@ OCTOQUILL_EXPECT = [
 
 PKG_EXPECT = [
     r"\| from http://127\.0\.0\.1:8399/\.bento-pkgs$",
-    r"\| life +1\.0 +Conway",
-    r"\| todo +1\.0 +a to-do list.*\[update: 0\.9\]",
+    r"\| life +1\.1 +the Game of Life",
+    r"\| todo +1\.1 +a to-do list.*\[update: 0\.9\]",
     r"\| +main\.lua +\d+ bytes",
-    r"\| life 1\.0 installed",
+    r"\| life 1\.1 installed",
     r"\| generation 3 of 3",
     r"\| 1 updated",
     r"\| added #2",
     r"\| +1\. keep me\n.*\| +2\. buy milk",
     r"\| bad path in package: \.\./\.\./evil\.txt",
-    r"\| todo +1\.0 +a to-do list[^\n]*\[installed\]",
+    r"\| todo +1\.1 +a to-do list[^\n]*\[installed\]",
     r"\| removed life",
-    r"\| todo +1\.0$",
+    r"\| todo +1\.1$",
     r"\| sdmc:/> life\n[^|]*\| life: no such command",
-    r"\| nedflix 1\.0 installed",
+    r"\| nedflix 1\.1 installed",
     r"\| saved sdmc:/3ds/nedflix\.cfg\n[^|]*\| starting Nedflix \.\.\.\n[^|]*\| launching needs Luma3DS's homebrew loader",
     r"launch Exit",
     r"\d quit$",
@@ -802,6 +804,362 @@ EXPECT = [
 ]
 
 
+# 0.9: Files' buttons (Copy 27, Cut 80, Paste 133, Rename 186, Delete 239, Folder 292, all at y 224) and what opens what.
+# sdmc:/ft has deep/, a.txt, big.bin, an EPUB with an awkward name, and a song with no music package to play it.
+FILES = r"""wait 1000
+type ft
+button A
+wait 300
+panel DESK
+wait 200
+shot files-buttons
+type odd
+button A
+wait 3000
+shot files-epub
+button X
+wait 300
+type song
+button A
+wait 300
+shot files-needs
+button A
+wait 300
+button X
+wait 200
+type a.t
+tap 27 224
+tap 133 224
+wait 1000
+shot files-copied
+tap 186 224
+wait 300
+key Bksp
+key Bksp
+key Bksp
+key Bksp
+key Bksp
+key Bksp
+key Bksp
+key Bksp
+key Bksp
+type b note.txt
+shot files-rename
+key Enter
+wait 600
+tap 186 224
+type ?
+key Enter
+wait 300
+tap 186 224
+key Bksp
+key Bksp
+key Bksp
+key Bksp
+key Bksp
+key Bksp
+key Bksp
+key Bksp
+key Bksp
+key Bksp
+type a.txt
+key Enter
+wait 600
+tap 292 224
+wait 200
+type box
+key Enter
+wait 600
+type a.t
+tap 80 224
+type box
+button A
+wait 200
+tap 133 224
+wait 600
+button B
+wait 1100
+type deep
+tap 27 224
+button A
+wait 200
+tap 133 224
+wait 300
+button B
+wait 1100
+type box
+button A
+wait 200
+tap 133 224
+wait 2500
+button B
+wait 1100
+type big
+tap 27 224
+tap 133 224
+tap 27 224
+wait 1500
+type song
+tap 239 224
+wait 600
+type b n
+tap 239 224
+wait 600
+button B
+wait 1100
+type 3ds
+tap 239 224
+wait 300
+shot files-fixed
+type ft
+button A
+wait 300
+button START
+tap 160 110
+wait 400
+panel DESK
+wait 200
+shot files-trash
+type song
+tap 80 224
+button L
+wait 200
+tap 133 224
+wait 600
+button R
+wait 200
+type b n
+tap 239 224
+wait 200
+tap 239 224
+wait 600
+button L
+type odd
+tap 239 224
+wait 600
+button R
+wait 200
+tap 292 224
+wait 200
+tap 292 224
+wait 800
+shot files-emptied
+button START
+tap 265 166
+"""
+FILES_EXPECT = [
+    r"shot files-buttons \(1 windows, top: Files - ft ",
+    r"open sdmc:/ft/odd \]\] it's\.epub with books",
+    r"\+ Chapter One",
+    r"files: needs the music package",
+    r"op: copied a \(2\)\.txt",
+    r"op: renamed to b note\.txt",
+    r"files: bad name b note\.txt\?",
+    r"files: can't rename: File exists",
+    r"op: made box",
+    r"op: moved a\.txt",
+    r"files: a folder can't go inside itself",
+    r"op: copied deep",
+    r"op: stopped; nothing was copied",
+    r"op: to the Trash: song\.mp3",
+    r"op: to the Trash: b note\.txt",
+    r"files: the console needs that where it is",
+    r"shot files-trash \(2 windows, top: Files - trash ",
+    r"op: moved song\.mp3",
+    r"files: again: gone for good, b note\.txt",
+    r"op: erased b note\.txt",
+    r"op: to the Trash: odd",
+    r"files: again: erases everything in the Trash",
+    r"op: erased everything in the Trash",
+    r"launch Exit",
+    r"\d quit$",
+]
+
+# 0.9: the session, in three starts. The first opens Files, Music (playing), a Shell in its folder, a maximized Editor
+# and a book, and exits. The second must have them all back, in place and in order, with no music. Then the file is
+# marked as if BENTO had gone down while opening it: the third must start clean and say so.
+SESSION = [r"""wait 1000
+type music
+button A
+wait 300
+type 01
+button A
+wait 2500
+panel DESK
+drag 60 52 120 90
+wait 300
+button START
+tap 265 54
+wait 300
+type cd 3ds/bento
+key Enter
+type start books sdmc:/books/Plain.txt
+key Enter
+wait 2500
+button L
+wait 200
+type edit readme.txt
+key Enter
+wait 300
+button SELECT
+wait 300
+shot ses-before
+button START
+wait 200
+tap 98 206
+wait 300
+shot ses-apps
+tap 36 206
+tap 265 166
+""", r"""wait 5000
+shot ses-back
+button SELECT
+wait 200
+shot ses-under
+button SELECT
+wait 200
+quit
+""", r"""wait 5000
+shot ses-clean
+quit
+"""]
+SESSION_EXPECT = [
+    r"music: sdmc:/music/01 one\.mp3",
+    r"shot ses-before \(5 windows, top: readme\.txt - Editor at 0,12 400x228\)",
+    r"launch Exit",
+    r"=== start 2 ===(.*\n)*?.*session: 5 windows back, 0 gone",
+    r"=== start 2 ===(.*\n)*?.*shot ses-back \(5 windows, top: readme\.txt - Editor at 0,12 400x228\)",
+    r"=== start 3 ===(.*\n)*?.*session: not opened again \(BENTO didn't last with it\)",
+    r"=== start 3 ===(.*\n)*?.*\| Your windows were left closed",
+    r"=== start 3 ===(.*\n)*?.*shot ses-clean \(2 windows, top: Shell ",
+]
+
+# 0.9: BENTO as sdmc:/boot.3dsx, checked on the card after each start: on (the launcher there is kept), an updated
+# BENTO copied over at the next start, off (the launcher is back).
+BOOT = [r"""wait 1000
+tap 265 54
+wait 300
+type boot
+key Enter
+idle
+type boot check
+key Enter
+idle
+type boot on
+key Enter
+idle
+shot boot-on
+type boot check
+key Enter
+idle
+quit
+""", r"""wait 1000
+tap 265 54
+wait 300
+type boot check
+key Enter
+idle
+quit
+""", r"""wait 1000
+tap 265 54
+wait 300
+type boot off
+key Enter
+idle
+type boot off
+key Enter
+idle
+quit
+"""]
+BOOT_EXPECT = [
+    r"\| off: programs end in the Homebrew Launcher",
+    r"\| BENTO is sdmc:/boot\.3dsx now",
+    r"\| The Homebrew Launcher is sdmc:/3ds/hbmenu\.3dsx",
+    r"=== start 2 ===(.*\n)*?.*\| BENTO was updated",
+    r"=== start 3 ===(.*\n)*?.*\| The Homebrew Launcher is sdmc:/boot\.3dsx again",
+    r"=== start 3 ===(.*\n)*?.*\| BENTO is not set up as sdmc:/boot\.3dsx",
+]
+
+
+def files_setup(d):
+    books_setup(d)
+    ft = d.parent.parent / "ft"
+    if ft.exists():
+        shutil.rmtree(ft)
+    (ft / "deep" / "er").mkdir(parents=True)
+    (ft / "deep" / "er" / "x.bin").write_bytes(bytes(range(256)) * 12000)
+    (ft / "deep" / "y.txt").write_text("y")
+    (ft / "a.txt").write_text("alpha")
+    (ft / "big.bin").write_bytes(b"big!" * (16 << 20))   # 64 MB: Stop lands before it's done
+    (ft / "song.mp3").write_bytes(b"ID3\0 not played")
+    shutil.copy(d.parent.parent / "books" / "Alice Test.epub", ft / "odd ]] it's.epub")
+
+
+def files_check(d):
+    ft, bad = d.parent.parent / "ft", []
+    got = sorted(p.relative_to(ft).as_posix() for p in ft.rglob("*"))
+    want = ["big.bin", "box", "box/a.txt", "box/deep", "box/deep/er", "box/deep/er/x.bin", "box/deep/y.txt",
+            "deep", "deep/er", "deep/er/x.bin", "deep/y.txt", "song.mp3"]
+    if got != want:
+        bad.append(f"sdmc:/ft holds {got}")
+    elif (ft / "box/deep/er/x.bin").read_bytes() != (ft / "deep/er/x.bin").read_bytes() or (ft / "box/a.txt").read_text() != "alpha":
+        bad.append("a copy isn't the same, byte for byte")
+    if not (d / "trash").is_dir() or list((d / "trash").iterdir()):
+        bad.append("the Trash isn't there and empty")
+    return bad
+
+
+def session_setup(d):
+    music_setup(d)
+    books_setup(d)
+
+
+def session_between(d, start, kept):   # after each start: what's on the card
+    s = (d / "session").read_bytes()
+    bad = [] if s.startswith(b"ok\n") and len(s) == 16384 else [f"the session file after start {start}: {s[:4]!r}, {len(s)} bytes"]
+    body = s.rstrip(b"\n").decode().splitlines()[2:]   # the windows; line 2 is the panel
+    if start == 1:
+        kept["windows"] = body
+        cmds = [l.split(" ", 5)[5] for l in body]
+        want = ["files sdmc:/music", 'app bento.app("music","sdmc:/music/01 one.mp3")', "app bento.app([[books]],[[sdmc:/books/Plain.txt]])"]
+        bad += [f"not in the session: {w}" for w in want if w not in cmds]
+        if not cmds[-1:] == ["edit sdmc:/3ds/bento/readme.txt"] or not any(re.match(r"shell sdmc:/3ds/bento/?$", c) for c in cmds):
+            bad.append(f"the session is {cmds}")
+    if start == 2:
+        if body != kept["windows"]:
+            bad.append("the windows came back different:\n  " + "\n  ".join(kept["windows"]) + "\nnow\n  " + "\n  ".join(body))
+        if "music: sdmc:" in kept["log"]:
+            bad.append("the song started again by itself")
+        (d / "session").write_bytes(b"try\n" + s[3:-1])
+    return bad
+
+
+def boot_setup(d):
+    sd = d.parent.parent
+    (sd / "3ds" / "hbmenu.3dsx").unlink(missing_ok=True)
+    (sd / "boot.3dsx").write_bytes(b"3DSX the Homebrew Launcher")
+    shutil.copy(HERE / "bento.3dsx", sd / "3ds" / "bento.3dsx")
+
+
+def boot_between(d, start, kept):
+    sd, bad = d.parent.parent, []
+    def data(p):
+        return (sd / p).read_bytes() if (sd / p).exists() else None
+    ours, hb = data("3ds/bento.3dsx"), b"3DSX the Homebrew Launcher"
+    if start < 3 and (data("boot.3dsx") != ours or data("3ds/hbmenu.3dsx") != hb):
+        bad.append(f"after start {start}, boot.3dsx isn't BENTO or the launcher wasn't kept")
+    if start == 3 and (data("boot.3dsx") != hb or data("3ds/hbmenu.3dsx") is not None or (d / "boot").exists()):
+        bad.append("boot off didn't put the launcher back")
+    if data("boot.3dsx.new") is not None:
+        bad.append("boot.3dsx.new was left behind")
+    if start == 1:
+        (sd / "3ds" / "bento.3dsx").write_bytes(ours + b"newer")   # an update arrives
+    if start == 3:
+        (sd / "3ds" / "bento.3dsx").unlink()
+        (sd / "boot.3dsx").unlink()
+    return bad
+
+
 def instance():
     if not (INST / "azahar.exe").exists():
         shutil.copytree(AZ, INST, ignore=shutil.ignore_patterns("*.zip"))
@@ -819,7 +1177,7 @@ def instance():
     (user / "config" / "qt-config.ini").write_text(ini, encoding="utf-8")
     d = user / "sdmc" / "3ds" / "bento"
     d.mkdir(parents=True, exist_ok=True)
-    for left in ("apps", "data", "notes.txt", "hello.txt", "fake.3dsx"):   # each run starts clean (pkg_setup seeds its own)
+    for left in ("apps", "data", "trash", "session", "boot", "notes.txt", "hello.txt", "fake.3dsx"):   # each run starts clean (pkg_setup seeds its own)
         if (d / left).is_dir():
             shutil.rmtree(d / left)
         else:
@@ -838,9 +1196,13 @@ def net_setup(d, names=("gopher", "irc", "todo")):
     proc = subprocess.Popen([sys.executable, str(HERE / "tools" / "fake_servers.py"), str(log)])
     for _ in range(50):   # the certificates take a moment
         if Path(str(log) + ".fingerprints").exists():
+            return proc, log
+        if proc.poll() is not None:
             break
         time.sleep(0.2)
-    return proc, log
+    proc.kill()   # go no further: something real may be listening where BENTO would connect and type
+    print("MISSING: tools/fake_servers.py didn't start (a port is taken?)\nFAIL")
+    sys.exit(1)
 
 
 def books_setup(d):
@@ -1039,6 +1401,8 @@ def net_setup_pkgs(d, names):
         dst = d / "apps" / name
         shutil.copytree(HERE / "pkgs" / name, dst, ignore=shutil.ignore_patterns("PKG"))
         (dst / "VERSION").write_text("test\n")
+        about = re.search(r"(?m)^about=(.*)$", (HERE / "pkgs" / name / "PKG").read_text(encoding="utf-8"))
+        (dst / "ABOUT").write_text(about.group(1) + "\n")   # its tile's line
 
 
 def pkg_setup(d):
@@ -1092,47 +1456,39 @@ def from_bmp(bmp, png):
     return True
 
 
-def main():
-    sys.stdout.reconfigure(errors="replace")   # the console's codepage can't show every character a book has
-    ap = argparse.ArgumentParser()
-    ap.add_argument("mode", choices=["tour", "shell", "pkg", "net", "gemini", "vnc", "music", "comics", "books", "deadzone", "octoquill", "title", "script"])
-    ap.add_argument("--script", help="script mode: an autopilot file to run (no checks)")
-    ap.add_argument("--secs", type=int, default=120)
-    ap.add_argument("--pkgs", default="", help="script mode: packages from pkgs/ to install first, comma-separated")
-    ap.add_argument("--build", default=str(HERE / "bento.3dsx"))
-    a = ap.parse_args()
-    d = instance()
-    auto = d / "auto.txt"
-    if a.mode == "title":
+# Scenarios that share a port or a server stay in one lane; the rest are spread to end at about the same time.
+LANES = [["net", "gemini", "vnc", "boot"], ["music", "session", "pkg", "tour"], ["deadzone", "octoquill", "shell"], ["comics", "files", "books"]]
+
+
+def run_all():
+    """Each lane has its own Azahar (bento-0 to bento-3) and goes through its scenarios in turn."""
+    from concurrent.futures import ThreadPoolExecutor
+    out = HERE / "build" / "tests"
+    out.mkdir(parents=True, exist_ok=True)
+
+    def lane(i):
+        results = []
+        for mode in LANES[i]:
+            t = time.time()
+            with open(out / f"{mode}.log", "w", encoding="utf-8") as f:
+                rc = subprocess.run([sys.executable, __file__, mode], stdout=f, stderr=subprocess.STDOUT,
+                                    env={**os.environ, "AZAHAR_USER": str(INST.parent / f"bento-{i}"), "PYTHONIOENCODING": "utf-8"}).returncode
+            missing = [l for l in (out / f"{mode}.log").read_text(encoding="utf-8", errors="replace").splitlines() if l.startswith("MISSING")]
+            print(f"{'PASS' if rc == 0 else 'FAIL'} {mode} ({time.time() - t:.0f} s)" + "".join("\n    " + m for m in missing), flush=True)
+            results.append(rc)
+        return any(results)
+
+    with ThreadPoolExecutor(len(LANES)) as ex:
+        return int(any(ex.map(lane, range(len(LANES)))))
+
+
+def drive(d, a, script):
+    """One start of BENTO: the autopilot's script (None: just the window), its screenshots, and its log."""
+    auto, log = d / "auto.txt", d / "log.txt"
+    if script is None:
         auto.unlink(missing_ok=True)
     else:
-        auto.write_text(Path(a.script).read_text() if a.mode == "script" else {"tour": TOUR, "shell": SHELL, "pkg": PKG, "net": NET, "gemini": GEMINI, "vnc": VNC, "music": MUSIC, "comics": COMICS, "books": BOOKS, "deadzone": DEADZONE, "octoquill": OCTOQUILL}[a.mode])
-    server = None
-    irc_log = None
-    if a.mode == "pkg":
-        server = pkg_setup(d)
-    if a.mode == "net":
-        server, irc_log = net_setup(d)
-    if a.mode == "music":
-        music_setup(d)
-    if a.mode == "comics":
-        comics_setup(d)
-    if a.mode == "books":
-        books_setup(d)
-    if a.mode == "deadzone":
-        server, irc_log, host = deadzone_setup(d)
-    if a.mode == "octoquill":
-        server, irc_log = octoquill_setup(d)
-    if a.pkgs:
-        net_setup_pkgs(d, a.pkgs.split(","))
-    if a.mode == "vnc":
-        server, irc_log = net_setup(d, ("vnc",))
-    if a.mode == "gemini":
-        server, irc_log = net_setup(d, ("gemini",))
-        kh = d / "data" / "gemini"
-        kh.mkdir(parents=True, exist_ok=True)
-        (kh / "known_hosts").write_text("127.0.0.1:1966 " + "ab" * 32 + chr(10))   # CRLF on Windows, on purpose
-    log = d / "log.txt"
+        auto.write_text(script)
     log.unlink(missing_ok=True)
     shots = HERE / "docs" / "screenshots"
     shots.mkdir(parents=True, exist_ok=True)
@@ -1160,9 +1516,62 @@ def main():
         pass
     time.sleep(0.5)
     p.kill()
+    p.wait()
+    return log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
+
+
+def main():
+    sys.stdout.reconfigure(errors="replace")   # the console's codepage can't show every character a book has
+    ap = argparse.ArgumentParser()
+    ap.add_argument("mode", choices=["tour", "shell", "pkg", "net", "gemini", "vnc", "music", "comics", "books", "deadzone", "octoquill", "files", "session", "boot", "all", "title", "script"])
+    ap.add_argument("--script", help="script mode: an autopilot file to run (no checks)")
+    ap.add_argument("--secs", type=int, default=120)
+    ap.add_argument("--pkgs", default="", help="script mode: packages from pkgs/ to install first, comma-separated")
+    ap.add_argument("--build", default=str(HERE / "bento.3dsx"))
+    a = ap.parse_args()
+    if a.mode == "all":
+        return run_all()
+    d = instance()
+    script = None if a.mode == "title" else Path(a.script).read_text() if a.mode == "script" else {"tour": TOUR, "shell": SHELL, "pkg": PKG, "net": NET, "gemini": GEMINI, "vnc": VNC, "music": MUSIC, "comics": COMICS, "books": BOOKS, "deadzone": DEADZONE, "octoquill": OCTOQUILL, "files": FILES, "session": SESSION, "boot": BOOT}[a.mode]
+    server = None
+    missing = []
+    irc_log = None
+    if a.mode == "pkg":
+        server = pkg_setup(d)
+    if a.mode == "net":
+        server, irc_log = net_setup(d)
+    if a.mode == "music":
+        music_setup(d)
+    if a.mode == "comics":
+        comics_setup(d)
+    if a.mode in ("books", "files", "session", "boot"):
+        {"books": books_setup, "files": files_setup, "session": session_setup, "boot": boot_setup}[a.mode](d)
+    if a.mode == "deadzone":
+        server, irc_log, host = deadzone_setup(d)
+    if a.mode == "octoquill":
+        server, irc_log = octoquill_setup(d)
+    if a.pkgs:
+        net_setup_pkgs(d, a.pkgs.split(","))
+    if a.mode == "vnc":
+        server, irc_log = net_setup(d, ("vnc",))
+    if a.mode == "gemini":
+        server, irc_log = net_setup(d, ("gemini",))
+        kh = d / "data" / "gemini"
+        kh.mkdir(parents=True, exist_ok=True)
+        (kh / "known_hosts").write_text("127.0.0.1:1966 " + "ab" * 32 + chr(10))   # CRLF on Windows, on purpose
+    if isinstance(script, list):   # several starts, with a look at the card after each
+        text, kept = "", {}
+        for i, s in enumerate(script, 1):
+            kept["log"] = drive(d, a, s)
+            text += f"=== start {i} ===\n{kept['log']}"
+            missing += {"session": session_between, "boot": boot_between}[a.mode](d, i, kept)
+    else:
+        text = drive(d, a, script)
     if server:
         server.kill()
-    text = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
+    full = HERE / "build" / "tests" / f"{a.mode}.bento.txt"   # BENTO's whole log
+    full.parent.mkdir(parents=True, exist_ok=True)
+    full.write_text(text, encoding="utf-8")
     print(text[-4000:])
     if a.mode in ("title", "script"):
         return 0
@@ -1170,7 +1579,7 @@ def main():
         (d / junk).unlink(missing_ok=True)
     if (d / "t").is_dir():
         (d / "t").rmdir()
-    missing = [e for e in {"tour": EXPECT, "shell": SHELL_EXPECT, "pkg": PKG_EXPECT, "net": NET_EXPECT, "gemini": GEMINI_EXPECT, "vnc": VNC_EXPECT, "music": MUSIC_EXPECT, "comics": COMICS_EXPECT, "books": BOOKS_EXPECT, "deadzone": DEADZONE_EXPECT, "octoquill": OCTOQUILL_EXPECT}[a.mode]
+    missing += [e for e in {"files": FILES_EXPECT, "session": SESSION_EXPECT, "boot": BOOT_EXPECT, "tour": EXPECT, "shell": SHELL_EXPECT, "pkg": PKG_EXPECT, "net": NET_EXPECT, "gemini": GEMINI_EXPECT, "vnc": VNC_EXPECT, "music": MUSIC_EXPECT, "comics": COMICS_EXPECT, "books": BOOKS_EXPECT, "deadzone": DEADZONE_EXPECT, "octoquill": OCTOQUILL_EXPECT}[a.mode]
                if not re.search(e.replace(r"(.*\n)*?.*", ".*?"), text, re.M | re.S)]   # the same, minus the exponential backtracking
     if a.mode == "gemini":   # what BENTO remembered must be the servers' real certificates
         real = dict(l.split() for l in Path(str(irc_log) + ".fingerprints").read_text().splitlines())
@@ -1216,6 +1625,8 @@ def main():
             missing.append("synced a picture or a dot folder")
         if "commit chapters/02 next.md: Second pass" not in (irc_log.read_text() if irc_log.exists() else ""):
             missing.append("the typed commit message never reached GitHub")
+    if a.mode == "files":
+        missing += files_check(d)
     if a.mode == "pkg":
         sd = d.parent.parent
         for bad in (sd / "evil.txt", sd / "3ds" / "evil.txt", d / "apps" / "evil.new", d / "apps" / "evil"):
