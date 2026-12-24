@@ -16,6 +16,7 @@
 static char kept[SIZE], now[SIZE], seen[SIZE];   // on the card, this moment's, and when it last changed
 static u64 seen_t, t0;
 static bool trusted;
+bool session_bad;
 
 static void write_out(const char *state) {
 	static char block[SIZE + 8];
@@ -54,6 +55,13 @@ void session_tick(void) {   // once a frame
 	if (trust || (strcmp(now, kept) && t - seen_t > 3000)) write_out(trusted ? "ok" : "try");
 }
 
+bool session_has(const char *app) {   // as a tile starts it, or as bento.keep wrote it
+	char a[64], b[64];
+	snprintf(a, sizeof a, " app bento.app([[%s]]", app);
+	snprintf(b, sizeof b, " app bento.app(\"%s\"", app);
+	return strstr(now, a) || strstr(now, b);
+}
+
 void session_end(void) { look(); write_out("ok"); }
 
 static bool there(const char *p) { struct stat st; size_t l = strlen(p); return (l && p[l - 1] == '/') || !stat(p, &st); }
@@ -64,6 +72,8 @@ static bool reopen(char *cmd, const Place *at) {   // false: nothing to open (it
 	int before = nwins;
 	if (!strcmp(cmd, "app")) return shell_restore(a, at);   // its window opens when the program gets that far
 	if (!strcmp(cmd, "about")) about_open();
+	else if (!strcmp(cmd, "tasks")) tasks_open();
+	else if (!strcmp(cmd, "settings")) settings_open();
 	else if (!there(a)) return false;
 	else if (!strcmp(cmd, "files")) files_open(a);
 	else if (!strcmp(cmd, "edit")) editor_open(a);
@@ -82,12 +92,14 @@ bool session_start(bool skip) {   // false: there's none to bring back (the firs
 	bool ok = !strncmp(buf, "ok\n", 3);
 	if (!n || !ok || skip) {
 		if (n) blog("session: not opened again (%s)", skip ? "L held" : "BENTO didn't last with it");
+		session_bad = n && !ok;
 		if (n && !skip) shell_start("print('Your windows were left closed: last time BENTO went down\\nwithin 10 seconds of opening them.')");
 		trusted = true;
 		return false;
 	}
-	snprintf(now, SIZE, "%s", buf + 3);   // the same windows, on trial
+	snprintf(now, SIZE, "%s", set_keep ? buf + 3 : "");   // the same windows, on trial (or only what starts with BENTO)
 	write_out("try");
+	if (!set_keep) return false;
 	char *p = buf + 3, *e;
 	int panel = strtol(p, &e, 10), opened = 0, gone = 0;
 	menu_page = strtol(e, &e, 10);

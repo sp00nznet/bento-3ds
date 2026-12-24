@@ -43,8 +43,12 @@ void ui_desk(void) { set_panel(P_DESK); }
 // ---- MENU: what BENTO's own tiles do (menu.c has them in this order, and starts the packages' ones itself)
 static bool ended;   // the session is kept already
 
+void ui_close_all(void) {   // unsaved work stays open (its window says so)
+	for (int w = nwins - 1; w >= 0; w--) if (w < nwins) wm_try_close(wins[w]);
+}
+
 static void launch(int i) {
-	static const char *NAMES[] = { "Files", "3DS apps", "Shell", "Notes", "Trash", "Packages", "About", "Close all", "Exit" };
+	static const char *NAMES[] = { "Files", "3DS apps", "Shell", "Notes", "Trash", "Packages", "Settings", "Tasks", "Exit" };
 	blog("launch %s", NAMES[i]);
 	switch (i) {
 	case 0: files_open("sdmc:/"); break;
@@ -53,12 +57,13 @@ static void launch(int i) {
 	case 3: editor_open(BENTO_DIR "/notes.txt"); return;
 	case 4: files_open(TRASH); break;
 	case 5: shell_open("pkg"); return;
-	case 6: about_open(); break;
-	case 7: case 8:   // unsaved work stays open (its window says so); Exit goes only when everything closed
-		if (i == 8) session_end();   // with the windows still there
-		for (int w = nwins - 1; w >= 0; w--) if (w < nwins) wm_try_close(wins[w]);
-		if (i == 8 && !nwins) quit_now = ended = true;
-		if (nwins) set_panel(P_DESK);
+	case 6: settings_open(); break;
+	case 7: tasks_open(); set_panel(P_DESK); return;   // its buttons are there
+	case 8:   // Exit goes only when everything closed
+		session_end();   // with the windows still there
+		ui_close_all();
+		if (!nwins) quit_now = ended = true;
+		else set_panel(P_DESK);
 		return;
 	}
 	set_panel(panel_before_menu);
@@ -118,22 +123,24 @@ static void status_bar(void) {
 	char m[64];
 	bool music = music_now(m, sizeof m);   // the song shares the bar with the window's title
 	if (w) font_textn(&font_small, 40, 2, w->title, C_BARTEXT, music ? 20 : 44);
-	if (music) font_textn(&font_small, 150, 2, m, C_SEL, 34);
 	time_t t = time(NULL);
 	struct tm *tm = gmtime(&t);   // the 3DS clock is local time already
 	u8 batt = 0, charging = 0;
 	PTMU_GetBatteryLevel(&batt);
 	PTMU_GetBatteryChargeState(&charging);
 	char s[48];
-	snprintf(s, sizeof s, "%02d:%02d", tm->tm_hour, tm->tm_min);
-	font_text(&font_small, 400 - 5 * 5 - 4, 2, s, C_BARTEXT);
-	int x = 400 - 60;   // battery: five cells
+	if (set_h12) snprintf(s, sizeof s, "%d:%02d %s", (tm->tm_hour + 11) % 12 + 1, tm->tm_min, tm->tm_hour < 12 ? "am" : "pm");
+	else snprintf(s, sizeof s, "%02d:%02d", tm->tm_hour, tm->tm_min);
+	int x = 400 - 4 - 5 * (int)strlen(s);
+	font_text(&font_small, x, 2, s, C_BARTEXT);
+	x -= 31;   // battery: five cells
 	C2D_DrawRectSolid(x, 3, 0.5f, 22, 7, C_DIM);
 	C2D_DrawRectSolid(x + 22, 5, 0.5f, 2, 3, C_DIM);
 	for (int i = 0; i < 5; i++) C2D_DrawRectSolid(x + 1 + i * 4, 4, 0.5f, 3, 5, i < batt ? (charging ? C_SEL : C_BARTEXT) : C_BAR);
 	x -= 18;   // wifi: three bars
 	int wifi = osGetWifiStrength();
 	for (int i = 0; i < 3; i++) C2D_DrawRectSolid(x + i * 4, 9 - 2 * (i + 1), 0.5f, 3, 2 * (i + 1) + 1, i < wifi ? C_BARTEXT : C_DIM);
+	if (music) font_textn(&font_small, 150, 2, m, C_SEL, (x - 152) / 5);
 }
 
 #define MUSIC_X 296   // the music button, at the taskbar's right end while a song is on
@@ -142,13 +149,13 @@ static void taskbar(void) {
 	C2D_DrawRectSolid(0, 0, 0.5f, 320, 20, C_BAR);
 	for (int i = 0; i < P_COUNT; i++) {
 		C2D_DrawRectSolid(2 + i * 40, 2, 0.5f, 38, 16, panel == i ? C_SEL : C_TITLE_OFF);
-		font_text(&font_small, 2 + i * 40 + 9, 6, PANELS[i], panel == i ? C_INK : C_WHITE);
+		font_text(&font_small, 2 + i * 40 + 9, 6, PANELS[i], panel == i ? C_ONSEL : C_WHITE);
 	}
 	char m[64];
 	bool music = music_now(m, sizeof m);
 	if (music) {   // the music button: the MUSIC panel
 		C2D_DrawRectSolid(MUSIC_X, 2, 0.5f, 318 - MUSIC_X, 16, panel == P_MUSIC ? C_SEL : C_TITLE_OFF);
-		font_text(&font_small, MUSIC_X + 8, 6, "\xe2\x99\xaa", panel == P_MUSIC ? C_INK : C_WHITE);
+		font_text(&font_small, MUSIC_X + 8, 6, "\xe2\x99\xaa", panel == P_MUSIC ? C_ONSEL : C_WHITE);
 	}
 	int x0 = 124, n = nwins, bw = n ? ((music ? MUSIC_X : 320) - x0 - 2) / n : 0;
 	if (bw > 64) bw = 64;
@@ -213,7 +220,7 @@ static void music_panel(void) {
 		int x = BAR_X + i * 50;
 		const char *l = i == 2 && st == 3 ? ">" : MBTN[i];
 		C2D_DrawRectSolid(x, BTN_Y, 0.5f, 46, 34, i == 2 ? C_SEL : C_WIN);
-		font_text(&font_big, x + 23 - 3 * strlen(l), BTN_Y + 12, l, C_INK);
+		font_text(&font_big, x + 23 - 3 * strlen(l), BTN_Y + 12, l, i == 2 ? C_ONSEL : C_INK);
 	}
 	C2D_DrawRectSolid(BAR_X, VOL_Y, 0.5f, 46, 28, C_WIN);
 	C2D_DrawRectSolid(BAR_X + BAR_W - 46, VOL_Y, 0.5f, 46, 28, C_WIN);
@@ -246,8 +253,12 @@ static void music_touch(bool down, bool held, int x, int y) {   // every frame o
 	if (y >= VOL_Y && y < VOL_Y + 28 && x >= BAR_X + BAR_W - 46) music_volume(0.25f);
 }
 
-#define ACT_W 53     // the focused window's buttons under DESK
-#define ACT_Y 208
+#define ACT_Y 208    // the focused window's buttons under DESK
+static int act_w(Win *w) {   // how wide they are: up to six share the screen; 0: it has none
+	int n = 0;
+	while (w && w->app->button && n < 6 && w->app->button(w, n, false)) n++;
+	return n ? n < 3 ? 106 : 320 / n : 0;
+}
 static bool apps_full;
 
 static void render(void) {
@@ -255,7 +266,7 @@ static void render(void) {
 	C2D_TargetClear(top, C_DESK);
 	C2D_SceneBegin(top);
 	wm_draw();
-	if (!(wm_top() && wm_top()->book)) status_bar();   // a page has the whole screen
+	if (!(wm_top() && wm_top()->book)) { status_bar(); notices_draw(); }   // a page has the whole screen
 	C2D_TargetClear(bot, C_DESK);
 	C2D_SceneBegin(bot);
 	memcpy(taskbar_wins, wins, sizeof wins);
@@ -275,11 +286,12 @@ static void render(void) {
 		hint = "keys go to the focused window.  Y hides.";
 	}
 	Win *t = wm_top();
-	if (panel == P_DESK && t && t->app->button) {   // the focused window's buttons, where the hints are otherwise
+	int aw = panel == P_DESK ? act_w(t) : 0;
+	if (aw) {   // the focused window's buttons, where the hints are otherwise
 		const char *l;
 		for (int i = 0; (l = t->app->button(t, i, false)); i++) {
-			C2D_DrawRectSolid(1 + i * ACT_W, ACT_Y, 0.5f, ACT_W - 2, 240 - ACT_Y - 1, C_WIN);
-			font_text(&font_big, 1 + i * ACT_W + (ACT_W - 2 - 6 * (int)strlen(l)) / 2, ACT_Y + 11, l, C_INK);
+			C2D_DrawRectSolid(1 + i * aw, ACT_Y, 0.5f, aw - 2, 240 - ACT_Y - 1, C_WIN);
+			font_text(&font_big, 1 + i * aw + (aw - 2 - 6 * (int)strlen(l)) / 2, ACT_Y + 11, l, C_INK);
 		}
 	} else {
 		C2D_DrawRectSolid(0, 240 - 22, 0.5f, 320, 22, C_BAR);
@@ -388,6 +400,18 @@ static void auto_step(void) {
 	else if (!strcmp(cmd, "quit")) quit_now = true;
 }
 
+static void watch(void) {   // once a frame: what's worth a notice when nobody asked
+	files_watch();
+	net_watch();
+	static int frame;
+	static bool low;
+	u8 batt = 5, charging = 0;
+	if (frame++ % 120 || R_FAILED(PTMU_GetBatteryLevel(&batt)) || R_FAILED(PTMU_GetBatteryChargeState(&charging))) return;
+	bool now = batt <= 1 && !charging;
+	if (now && !low) notify("Battery", "nearly empty: save your work and plug it in");
+	low = now;
+}
+
 int main(int argc, char **argv) {
 	u64 t0 = osGetTime();
 	if (argc > 0 && strstr(argv[0], ".3dsx")) snprintf(self_path, sizeof self_path, "%s", argv[0]);
@@ -408,6 +432,7 @@ int main(int argc, char **argv) {
 	logfile = fopen(BENTO_DIR "/log.txt", "w");
 	blog("BENTO " BENTO_VER);
 	blog("start: screens %llu ms, logs %llu ms", t_screens, osGetTime() - t0);
+	settings_load();
 	font_init();
 	kbd_init();
 	blog("start: fonts %llu ms", osGetTime() - t0);
@@ -416,7 +441,9 @@ int main(int argc, char **argv) {
 	hidSetRepeatParameters(24, 4);   // frames: start after 0.4 s, then 15 a second
 	auto_load();
 	hidScanInput();
-	if (!session_start(hidKeysHeld() & KEY_L)) files_open("sdmc:/");
+	bool skip = hidKeysHeld() & KEY_L;
+	if (!session_start(skip)) files_open("sdmc:/");
+	if (!skip && !session_bad) settings_autostart();
 	blog("start: windows %llu ms", osGetTime() - t0);
 	if (!strcasecmp(self_path, BOOT_3DSX)) shell_start("boot check");   // a newer BENTO in 3ds/ replaces this copy
 
@@ -445,7 +472,7 @@ int main(int argc, char **argv) {
 		}
 		if (t_held) {
 			if (t_down && ty < 20) taskbar_tap(tx);
-			else if (panel == P_DESK && t_down && ty >= ACT_Y && wm_top() && wm_top()->app->button) wm_top()->app->button(wm_top(), (tx - 1) / ACT_W, true);
+			else if (panel == P_DESK && t_down && ty >= ACT_Y && act_w(wm_top())) wm_top()->app->button(wm_top(), (tx - 1) / act_w(wm_top()), true);
 			else if (panel == P_DESK && (t_down || (touching && on_desk))) { desk_touch(t_down, tx, ty); on_desk = true; }
 			else if (panel == P_MENU && t_down) {
 				int i = menu_tap(tx, ty);
@@ -476,9 +503,11 @@ int main(int argc, char **argv) {
 		if (abs(cp.dx) > 20 || abs(cp.dy) > 20) wm_move(wm_top(), cp.dx / 30, -cp.dy / 30);   // ponytail: fixed speed curve; tune on hardware
 
 		auto_step();
+		watch();
 		wm_tick();
 		shell_tick_bg();
 		session_tick();
+		settings_tick();
 		if (launch_path[0]) { aptSetChainloaderToSelf(); break; }   // ponytail: untested until hardware (no hb:ldr in Azahar)
 		render();
 		beta_frame();
@@ -493,6 +522,7 @@ int main(int argc, char **argv) {
 	beta_close();
 	if (logfile) fclose(logfile);
 	while (nwins) wm_close(wins[0]);
+	settings_exit();
 	C2D_Fini();
 	C3D_Fini();
 	music_exit();

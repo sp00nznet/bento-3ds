@@ -41,10 +41,10 @@ button SELECT
 wait 200
 shot maximized
 button SELECT
-drag 60 52 100 90
+drag 60 52 100 60
 wait 300
 shot moved
-drag 306 224 266 194
+drag 308 196 268 166
 wait 300
 shot resized
 button L
@@ -58,7 +58,16 @@ wait 200
 button START
 tap 57 166
 wait 300
+button DOWN
+button DOWN
+button DOWN
+button DOWN
+button DOWN
+button DOWN
+button A
+wait 300
 shot about
+button L
 button L
 button Y
 tap 300 100
@@ -251,6 +260,12 @@ wait 2000
 type hello
 key Enter
 wait 1200
+type psst tester
+key Enter
+button L
+wait 1500
+shot notice
+button R
 type /me waves
 key Enter
 wait 500
@@ -298,6 +313,7 @@ NET_EXPECT = [
     r"\+ \d\d:\d\d <alice> hi from alice",
     r"\+ \d\d:\d\d <tester> hello",
     r"\+ \d\d:\d\d <alice> you said: hello",
+    r"notice: irc: <alice> you said: psst tester",     # named, with another window in front
     r"\+ \d\d:\d\d \* tester waves",
     r"shot irc \(3 windows, top: IRC - 127\.0\.0\.1 ",
     r"\| launching needs Luma3DS's homebrew loader",
@@ -665,6 +681,8 @@ DEADZONE_EXPECT = [
     r"= 2:08  failed: [^\n]*\(A tries again\)",       # the host dropped it halfway
     r"download sdmc:/dz/My Test Copy/2026-12-03 Episode 3 Long one\.mp3: 2\d{6} bytes",
     r"\+   \*  2026-12-03  Episode 3: Long one",       # back out and in: it's here now
+    r"notice: Downloads: 1 failed$",
+    r"notice: Downloads: here: 2026-12-03 Episode 3 Long one\.mp3",
     r"= m4a: not MP3 or Ogg",
     r"= 0:40  at 0:20  A plays",
     r"music: sdmc:/dz/My Test Copy/0001 - Episode 1 - The Start \(3 12 16\)\.mp3",
@@ -791,12 +809,12 @@ EXPECT = [
     r"shot apps \(2 windows, top: Files - 3ds ",
     r"shot viewer \(3 windows, top: readme\.txt - Editor at 40,42 300x180\)",
     r"shot maximized \(3 windows, top: readme\.txt - Editor at 0,12 400x228\)",
-    r"shot moved \(3 windows, top: readme\.txt - Editor at (8[8-9]|9[0-2]),(8[6-9]|9[0-2]) 300x180\)",
+    r"shot moved \(3 windows, top: readme\.txt - Editor at (8[8-9]|9[0-2]),(5[0-4]) 300x180\)",
     r"shot resized \(3 windows, top: readme\.txt - Editor at \d+,\d+ 25[0-2]x14[2-5]\)",
     r"shot cycled \(3 windows, top: Files - bento ",
     r"shot up \(3 windows, top: Files - 3ds ",
-    r"shot about \(3 windows, top: About BENTO",
-    r"shot keys \(3 windows, top: Files - 3ds ",   # the Enter key, tapped
+    r"shot about \(4 windows, top: About BENTO",
+    r"shot keys \(4 windows, top: Files - 3ds ",   # the Enter key, tapped
     r"launch Exit",
     r"\d quit$",
 ]
@@ -1079,6 +1097,234 @@ BOOT_EXPECT = [
 ]
 
 
+# 0.10: the clipboard, from Files to the Shell to the Editor and back; the Editor's selection and undo; a notice when a
+# copy ends behind another window. In DESK, the Shell's buttons are Copy 53, Paste 160, Clear 266.
+CLIP = r"""wait 1000
+type ft
+button A
+wait 300
+panel DESK
+type a.t
+tap 27 224
+wait 200
+button START
+tap 265 54
+wait 300
+type cat 
+key Ctrl
+type v
+key Enter
+idle
+panel DESK
+wait 100
+tap 53 224
+wait 200
+shot clip-shell
+type edit note.txt
+key Enter
+idle
+wait 300
+key Ctrl
+type v
+key Enter
+type beta
+key Enter
+type gamma
+button UP
+key Ctrl
+type k
+button LEFT
+button LEFT
+button LEFT
+button LEFT
+panel DESK
+wait 200
+shot clip-select
+key Ctrl
+type x
+key Ctrl
+type v
+key Ctrl
+type a
+wait 100
+shot clip-all
+type x
+wait 100
+shot clip-typed-over
+key Ctrl
+type z
+button DOWN
+key Ctrl
+type v
+key Ctrl
+type s
+wait 300
+shot clip-saved
+button L
+button L
+wait 200
+tap 133 224
+wait 200
+type deep
+tap 27 224
+tap 133 224
+button L
+wait 4000
+shot clip-notice
+button START
+tap 265 166
+"""
+CLIP_EXPECT = [
+    r"files: copying a\.txt; now Paste",
+    r"\| sdmc:/> cat sdmc:/ft/a\.txt",                 # Files' file, pasted as a path
+    r"\| alpha",
+    r"notice: Shell: copied what cat said",
+    r"shot clip-select \(3 windows, top: \*note\.txt - Editor",
+    r"saved sdmc:/note\.txt, 3 lines",
+    r"files: nothing to paste: Copy or Cut first",     # text copied since took the file's place
+    r"notice: Files: copied deep \(2\)",
+    r"launch Exit",
+    r"\d quit$",
+]
+
+
+def clip_setup(d):
+    files_setup(d)
+    (d.parent.parent / "note.txt").unlink(missing_ok=True)   # from a run that was cut short
+
+
+def clip_check(d):
+    note = d.parent.parent / "note.txt"
+    got = note.read_bytes() if note.exists() else b"(missing)"
+    note.unlink(missing_ok=True)
+    return [] if got == b"alpha\nbeta\ngammabeta" else [f"note.txt is {got!r}"]
+
+
+# 0.10: Tasks and Settings, in four starts. "polite" ends when its window closes (and says so on the card), "stuck" never
+# does, whatever it's told. Settings: Night, a picture, the 12-hour clock, polite starting with BENTO. The second start
+# must look so and start polite; the third has it from the session, once; the fourth is told not to bring windows back.
+TASKS = [r"""wait 1000
+tap 265 54
+wait 300
+type start polite
+key Enter
+wait 700
+button L
+type start stuck
+key Enter
+wait 500
+button START
+tap 160 166
+wait 300
+shot tasks
+tap 160 224
+wait 800
+tap 160 224
+wait 400
+shot tasks-stopping
+wait 6500
+shot tasks-stopped
+button START
+tap 265 54
+wait 300
+type while true do pcall(function() while true do end end) end
+key Enter
+wait 300
+key Ctrl
+type c
+wait 3500
+shot tasks-ctrl-c
+button X
+wait 200
+button START
+tap 57 166
+wait 300
+button RIGHT
+button DOWN
+button RIGHT
+button RIGHT
+button DOWN
+button RIGHT
+button DOWN
+button RIGHT
+wait 1500
+shot settings
+button DOWN
+button DOWN
+button DOWN
+button DOWN
+button RIGHT
+wait 200
+shot settings-apps
+wait 1500
+quit
+""", r"""wait 4000
+shot set-back
+quit
+""", r"""wait 4000
+shot set-session
+quit
+""", r"""wait 4000
+shot set-alone
+tap 160 166
+wait 300
+tap 266 224
+wait 1000
+shot set-closed
+quit
+"""]
+TASKS_EXPECT = [
+    r"shot tasks \(5 windows, top: Tasks at",
+    r"tasks: stop polite: Polite",
+    r"tasks: stop stuck: Stuck",
+    r"stop: dropped stuck",
+    r"shot tasks-stopped \(3 windows, top: Tasks at",    # and their windows with them; no Shell popped up
+    r"\| stopped: it ignored the interrupt",              # the same in a Shell, with Ctrl+C
+    r"stop: dropped while",
+    r"wallpaper hills\.png: 512x341",
+    r"settings: Night, wallpaper hills\.png, brightness \d, clock 12, windows 1, start polite $",
+    r"settings: kept",
+    r"=== start 2 ===(.*\n)*?.*start with BENTO: polite",
+    r"=== start 2 ===(.*\n)*?.*wallpaper hills\.png: 512x341",
+    r"=== start 2 ===(.*\n)*?.*shot set-back \(5 windows, top: Polite at",
+    r"=== start 3 ===(.*\n)*?.*session: 5 windows back, 0 gone",
+    r"=== start 3 ===(.*\n)*?.*shot set-session \(5 windows, top: Polite at",
+    r"=== start 4 ===(.*\n)*?.*start with BENTO: polite",
+    r"=== start 4 ===(.*\n)*?.*shot set-alone \(2 windows, top: Polite at",
+    r"=== start 4 ===(.*\n)*?.*shot set-closed \(0 windows",
+]
+
+
+def tasks_setup(d):
+    from PIL import Image, ImageDraw
+    for name, body in {"polite": "local w = bento.window('Polite', 160, 90)\nw:add('here')\nwhile true do\n  local k, why = w:wait(100)\n"
+                                 "  if why == 'closed' then local f = io.open(APP.data .. '/bye', 'w') f:write('bye') f:close() return end\nend\n",
+                       "stuck": "local w = bento.window('Stuck', 160, 90)\nwhile true do pcall(function() while true do end end) end\n"}.items():
+        (d / "apps" / name).mkdir(parents=True)
+        (d / "apps" / name / "main.lua").write_text(body)
+        (d / "apps" / name / "VERSION").write_text("test\n")
+    (d / "wallpaper").mkdir()
+    im = Image.new("RGB", (900, 600), (92, 148, 190))   # sky, sun, hills
+    dr = ImageDraw.Draw(im)
+    dr.ellipse((640, 90, 760, 210), fill=(250, 214, 120))
+    dr.ellipse((-200, 330, 620, 1100), fill=(74, 120, 82))
+    dr.ellipse((330, 390, 1200, 1200), fill=(52, 92, 70))
+    im.save(d / "wallpaper" / "hills.png")
+
+
+def tasks_between(d, start, kept):
+    s, bad = (d / "settings").read_bytes() if (d / "settings").exists() else b"", []
+    if len(s) != 4096 or not s.startswith(b"theme=Night\nwallpaper=hills.png\n") or b"\nstart= polite \n" not in s:
+        bad.append(f"the settings after start {start}: {s[:120]!r}, {len(s)} bytes")
+    if start == 1 and not (d / "data" / "polite" / "bye").exists():
+        bad.append("polite never got to end by itself")
+    if start == 3:
+        if "start with BENTO" in kept["log"]:
+            bad.append("polite was started twice")
+        (d / "settings").write_bytes(s.replace(b"windows=yes\n", b"windows=no\n\n"))
+    return bad
+
+
 def files_setup(d):
     books_setup(d)
     ft = d.parent.parent / "ft"
@@ -1175,7 +1421,7 @@ def instance():
     (user / "config" / "qt-config.ini").write_text(ini, encoding="utf-8")
     d = user / "sdmc" / "3ds" / "bento"
     d.mkdir(parents=True, exist_ok=True)
-    for left in ("apps", "data", "trash", "session", "boot", "notes.txt", "hello.txt", "fake.3dsx"):   # each run starts clean (pkg_setup seeds its own)
+    for left in ("apps", "data", "trash", "session", "settings", "wallpaper", "boot", "notes.txt", "hello.txt", "fake.3dsx"):   # each run starts clean (pkg_setup seeds its own)
         if (d / left).is_dir():
             shutil.rmtree(d / left)
         else:
@@ -1455,7 +1701,7 @@ def from_bmp(bmp, png):
 
 
 # Scenarios that share a port or a server stay in one lane; the rest are spread to end at about the same time.
-LANES = [["net", "gemini", "vnc", "boot"], ["music", "session", "pkg", "tour"], ["deadzone", "octoquill", "shell"], ["comics", "files", "books"]]
+LANES = [["net", "gemini", "vnc", "boot", "clip"], ["music", "session", "pkg", "tour"], ["deadzone", "octoquill", "shell"], ["comics", "files", "books", "tasks"]]
 
 
 def run_all():
@@ -1491,7 +1737,7 @@ def drive(d, a, script):
     shots = HERE / "docs" / "screenshots"
     shots.mkdir(parents=True, exist_ok=True)
     p = subprocess.Popen([str(INST / "azahar.exe"), a.build], cwd=str(INST))
-    t0, pos, seen = time.time(), 0, set()
+    t0, pos, seen = time.time(), 0, set()   # a.secs is for the emulator to start as well
     try:
         while time.time() - t0 < a.secs and p.poll() is None:
             time.sleep(0.05)
@@ -1521,7 +1767,7 @@ def drive(d, a, script):
 def main():
     sys.stdout.reconfigure(errors="replace")   # the console's codepage can't show every character a book has
     ap = argparse.ArgumentParser()
-    ap.add_argument("mode", choices=["tour", "shell", "pkg", "net", "gemini", "vnc", "music", "comics", "books", "deadzone", "octoquill", "files", "session", "boot", "all", "title", "script"])
+    ap.add_argument("mode", choices=["tour", "shell", "pkg", "net", "gemini", "vnc", "music", "comics", "books", "deadzone", "octoquill", "files", "session", "boot", "clip", "tasks", "all", "title", "script"])
     ap.add_argument("--script", help="script mode: an autopilot file to run (no checks)")
     ap.add_argument("--secs", type=int, default=120)
     ap.add_argument("--pkgs", default="", help="script mode: packages from pkgs/ to install first, comma-separated")
@@ -1530,7 +1776,7 @@ def main():
     if a.mode == "all":
         return run_all()
     d = instance()
-    script = None if a.mode == "title" else Path(a.script).read_text() if a.mode == "script" else {"tour": TOUR, "shell": SHELL, "pkg": PKG, "net": NET, "gemini": GEMINI, "vnc": VNC, "music": MUSIC, "comics": COMICS, "books": BOOKS, "deadzone": DEADZONE, "octoquill": OCTOQUILL, "files": FILES, "session": SESSION, "boot": BOOT}[a.mode]
+    script = None if a.mode == "title" else Path(a.script).read_text() if a.mode == "script" else {"tour": TOUR, "shell": SHELL, "pkg": PKG, "net": NET, "gemini": GEMINI, "vnc": VNC, "music": MUSIC, "comics": COMICS, "books": BOOKS, "deadzone": DEADZONE, "octoquill": OCTOQUILL, "files": FILES, "session": SESSION, "boot": BOOT, "clip": CLIP, "tasks": TASKS}[a.mode]
     server = None
     missing = []
     irc_log = None
@@ -1542,8 +1788,8 @@ def main():
         music_setup(d)
     if a.mode == "comics":
         comics_setup(d)
-    if a.mode in ("books", "files", "session", "boot"):
-        {"books": books_setup, "files": files_setup, "session": session_setup, "boot": boot_setup}[a.mode](d)
+    if a.mode in ("books", "files", "session", "boot", "clip", "tasks"):
+        {"books": books_setup, "files": files_setup, "session": session_setup, "boot": boot_setup, "clip": clip_setup, "tasks": tasks_setup}[a.mode](d)
     if a.mode == "deadzone":
         server, irc_log, host = deadzone_setup(d)
     if a.mode == "octoquill":
@@ -1562,7 +1808,7 @@ def main():
         for i, s in enumerate(script, 1):
             kept["log"] = drive(d, a, s)
             text += f"=== start {i} ===\n{kept['log']}"
-            missing += {"session": session_between, "boot": boot_between}[a.mode](d, i, kept)
+            missing += {"session": session_between, "boot": boot_between, "tasks": tasks_between}[a.mode](d, i, kept)
     else:
         text = drive(d, a, script)
     if server:
@@ -1577,7 +1823,7 @@ def main():
         (d / junk).unlink(missing_ok=True)
     if (d / "t").is_dir():
         (d / "t").rmdir()
-    missing += [e for e in {"files": FILES_EXPECT, "session": SESSION_EXPECT, "boot": BOOT_EXPECT, "tour": EXPECT, "shell": SHELL_EXPECT, "pkg": PKG_EXPECT, "net": NET_EXPECT, "gemini": GEMINI_EXPECT, "vnc": VNC_EXPECT, "music": MUSIC_EXPECT, "comics": COMICS_EXPECT, "books": BOOKS_EXPECT, "deadzone": DEADZONE_EXPECT, "octoquill": OCTOQUILL_EXPECT}[a.mode]
+    missing += [e for e in {"clip": CLIP_EXPECT, "tasks": TASKS_EXPECT, "files": FILES_EXPECT, "session": SESSION_EXPECT, "boot": BOOT_EXPECT, "tour": EXPECT, "shell": SHELL_EXPECT, "pkg": PKG_EXPECT, "net": NET_EXPECT, "gemini": GEMINI_EXPECT, "vnc": VNC_EXPECT, "music": MUSIC_EXPECT, "comics": COMICS_EXPECT, "books": BOOKS_EXPECT, "deadzone": DEADZONE_EXPECT, "octoquill": OCTOQUILL_EXPECT}[a.mode]
                if not re.search(e.replace(r"(.*\n)*?.*", ".*?"), text, re.M | re.S)]   # the same, minus the exponential backtracking
     if a.mode == "gemini":   # what BENTO remembered must be the servers' real certificates
         real = dict(l.split() for l in Path(str(irc_log) + ".fingerprints").read_text().splitlines())
@@ -1630,6 +1876,8 @@ def main():
             missing.append("the typed commit message never reached GitHub")
     if a.mode == "files":
         missing += files_check(d)
+    if a.mode == "clip":
+        missing += clip_check(d)
     if a.mode == "pkg":
         sd = d.parent.parent
         for bad in (sd / "evil.txt", sd / "3ds" / "evil.txt", d / "apps" / "evil.new", d / "apps" / "evil"):

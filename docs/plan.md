@@ -33,19 +33,28 @@ not a new kernel (path C) or a Linux distro (path A; linux-3ds still lacks a dep
    BENTO's path as argv[1]; Nedflix starts BENTO again when you quit it).
 
 6. **More like an OS**: *0.9.0* (2026-12-24): BENTO as boot.3dsx (`boot on`: power on into it, programs come back to
-   it), Files opens each kind of file in its app and copies, moves, renames and deletes (a Trash; one worker thread, so
-   a slow card can't freeze the desktop), installed apps as tiles with icons, and the session (windows come back; a
-   start that goes down within 10 s isn't tried twice). *0.9.1*: `vnc host password` no longer leaves the password in
-   the session file (`bento.keep`, vnc 1.3), and the logs name the command but not what follows it. *Next, 0.10*: notifications any app can send, a task manager
-   (what's running, its memory, stop it), one clipboard for the Editor, Shell, Files and prompts, and Settings
-   (colors, wallpaper, what starts with BENTO, brightness). Then the finish: a boot splash, a few UI sounds, a lock
-   screen with a clock, a screenshot button.
+   it), Files opens each kind of file in its app and copies, moves, renames and deletes (a Trash; one worker thread,
+   so a slow card can't freeze the desktop), installed apps as tiles with icons, and the session (windows come back;
+   a start that goes down within 10 s isn't tried twice). *0.9.1*: `vnc host password` no longer leaves the password
+   in the session file (`bento.keep`, vnc 1.3), and the logs name the command but not what follows it. *0.10.0*:
+   notices any app can put up (`bento.notify`; Files, downloads, irc and the battery do), **Tasks** (what's running,
+   its memory, Stop in three steps: its windows close, it's interrupted, it's dropped), one clipboard for the Editor,
+   Shell, Files, prompts and apps (`bento.clip`), a selection and a one-step undo in the Editor, and **Settings**
+   (four color themes, a wallpaper, brightness, the clock, what starts with BENTO). A script that catches the
+   interrupt and goes on (`while true do pcall(f) end`) used to freeze the desktop for good at Ctrl+C; now it's
+   dropped after 3 s. And Lua runs several times faster (a loop 3.5 to 23 times, in Azahar): each 8 ms slice used to
+   go mostly on a chdir to the card. *Next*, the finish: a boot splash, a few UI sounds, a lock screen with a clock,
+   a screenshot button.
 
 Later, when it should sit on the HOME Menu: a CIA build (makerom, as bone did) with a banner.
 
 Ideas next: IRC over TLS (6697) now that bento.tls exists; VNC's faster encodings (CopyRect, hextile) and the
 stylus as its mouse; an image viewer on canvases; a CIA build.
 
+Known gaps in 0.10.0: brightness is untried on a console (Azahar only says yes to it), and a console's own automatic
+brightness may fight it; notices aren't kept once they've gone; Tasks doesn't list downloads or how busy an app is;
+Stop waits for a transfer in the middle of `bento.get` as Ctrl+C does; pictures (canvas windows) can't be copied; the
+Editor's undo is one step.
 Known gaps in 0.9.0: autoboot, the return to BENTO and Exit from boot.3dsx are read from Luma3DS's and libctru's source
 and not yet run on a console; what opens what is a table of our own packages in apps.c; one file or folder at a time
 (no marking several); the Trash doesn't know where a thing came from; an erase can't be stopped partway; a reopened app
@@ -57,19 +66,19 @@ Known gaps in 0.7.0: an archive is opened again for each page (zip seeks straigh
 decompresses everything before the page); a PNG is decoded at full size first (a huge one can run out of memory);
 EPUB images, tables and links aren't shown (text only), and a chapter is one file of the spine; the bottom screen
 stays as it is in book mode (sideways to you); places are kept per path, so a moved file starts over.
-Known gaps in 0.8.0: a 2 MB feed takes ~9 s to read (Lua gets 8 ms a frame; the desktop goes on meanwhile);
+Known gaps in 0.8.0: a 2 MB feed took ~9 s to read (before 0.10 made Lua faster; not timed since);
 deadzone has no search, show notes, speed or sleep timer, and an episode's place is kept only while its window is
 open; downloads go one at a time and stop when BENTO closes (the .part stays, A goes on); a copied file matches only
 if its name starts with the episode's title (after a leading number), and only MP3/Ogg play. Octoquill: a token in a
 file (no device-flow sign-in: it needs an OAuth app's client ID), one file per commit, no rename or delete, the
 whole repo's text files are fetched, a commit sends the file as saved when it goes (not as it was when queued),. The Editor
 wraps at the column, not between words. https certificates aren't checked (no CA list on the card).
-From 0.5.0: TLS is 1.2 only (mbedtls 2.28) and checks no certificate authority (apps pin fingerprints);
-VNC is raw pixels only, so a busy remote screen is slow over Wi-Fi; a background task with no window can't be
-stopped except by closing BENTO; an app started from a shell holds that shell (use start or the Apps tile).
+From 0.5.0: TLS is 1.2 only (mbedtls 2.28) and checks no certificate authority (apps pin fingerprints); VNC is raw
+pixels only, so a busy remote screen is slow over Wi-Fi; an app started from a shell holds that shell (use start or
+the Apps tile).
 From 0.3.0: package versions are compared as "different", not "newer" (republishing an older version
 downgrades); no dependencies between packages; each NFS file is its own mount (about 0.8 s a file).
 Earlier ones: redraws every frame (fine for now; draw only on change if battery life suffers); the shell has no Tab completion and command arguments can't hold
-spaces (use the Lua form, `cp("a b.txt", "c")`); the Editor has no search, undo or Save As; a busy script gets 8 ms a
+spaces (use the Lua form, `cp("a b.txt", "c")`); the Editor has no search or Save As; a busy script gets 8 ms a
 frame, so the desktop runs at about half speed while one works; the circle pad's move speed is a guess until it's
 tried on hardware.

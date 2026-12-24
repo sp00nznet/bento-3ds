@@ -32,22 +32,28 @@ typedef struct {
 	char app[380];          // the package this line runs, as the Lua that runs it (for the session)
 	bool shown;             // it has opened its window: the first one is the one the session keeps
 	Place at;               // where the session had that one (at.z: it's from a session)
+	char what[34];          // the running line's package or first word, for Tasks
+	int said;               // where the last line's output starts in out, for Copy
+	u64 ending;             // it was told to stop: when to stop waiting for that
+	bool quiet;             // ... by Tasks: its windows go with it, and what it says about it needs no new one
 } Sh;
 
 #define SH(L) (*(Sh **)lua_getextraspace(L))
 bool shell_stopping(lua_State *L) { return SH(L)->stop; }
 void shell_window(lua_State *L, Win *w) {
 	Sh *s = SH(L);
+	w->owner = s;
 	if (!s->app[0] || s->shown) return;
 	s->shown = true;
 	wm_cmd(w, "app %s", s->app);
 	if (s->at.z) wm_place(w, &s->at);
 }
 static u64 slice_end;
+static bool told;   // the interrupt was raised in this slice
 int shells_busy;
 
 static void put_line(Sh *s, const char *p, int n) {
-	if (s->nout == OUT_MAX) { free(s->out[0]); memmove(s->out, s->out + 1, sizeof(char *) * (OUT_MAX - 1)); s->nout--; }
+	if (s->nout == OUT_MAX) { free(s->out[0]); memmove(s->out, s->out + 1, sizeof(char *) * (OUT_MAX - 1)); s->nout--; if (s->said) s->said--; }
 	char *l = malloc(n + 1);
 	int o = 0;
 	for (int i = 0; i < n; i++) if (p[i] != '\r') l[o++] = p[i] == '\t' ? ' ' : p[i];
@@ -120,7 +126,16 @@ static int l_keep(lua_State *L) {   // bento.keep, in prelude.lua
 static int l_self(lua_State *L) { lua_pushstring(L, self_path); return 1; }
 static int l_rescan(lua_State *L) { (void)L; menu_rescan(); return 0; }
 static int l_cols(lua_State *L) { lua_pushinteger(L, SH(L)->win ? wcols(SH(L)->win) : 56); return 1; }
-static int l_clear(lua_State *L) { Sh *s = SH(L); while (s->nout) free(s->out[--s->nout]); return 0; }
+static void clear(Sh *s) { while (s->nout) free(s->out[--s->nout]); s->said = s->scroll = 0; }
+static int l_clear(lua_State *L) { clear(SH(L)); return 0; }
+static int l_clip(lua_State *L) {   // bento.clip([text]): the clipboard, set first when given
+	size_t n;
+	const char *s = luaL_optlstring(L, 1, NULL, &n);
+	if (s) clip_set(s, n);
+	lua_pushstring(L, clip_get());
+	return 1;
+}
+static int l_notify(lua_State *L) { notify(luaL_checkstring(L, 1), "%s", luaL_checkstring(L, 2)); return 0; }   // bento.notify, in prelude.lua
 static int l_launch(lua_State *L) {
 	char err[96];
 	if (!ui_launch(luaL_checkstring(L, 1), lua_toboolean(L, 2), err, sizeof err)) { lua_pushstring(L, err); return lua_error(L); }   // no position: it's for people
@@ -214,7 +229,7 @@ static int l_http(lua_State *L) {
 
 static const luaL_Reg BENTO_LIB[] = { { "get", l_get }, { "http", l_http }, { "dir", l_dir }, { "cwd", l_cwd }, { "chdir", l_chdir }, { "mkdir", l_mkdir },
 	{ "rmdir", l_rmdir }, { "isdir", l_isdir }, { "edit", l_edit }, { "view", l_view }, { "files", l_files },
-	{ "open", l_open }, { "self", l_self }, { "_keep", l_keep }, { "rescan", l_rescan }, { "cols", l_cols }, { "launch", l_launch }, { "start", l_start }, { "clear", l_clear }, { "sleep", l_sleep }, { NULL, NULL } };
+	{ "open", l_open }, { "self", l_self }, { "_keep", l_keep }, { "rescan", l_rescan }, { "cols", l_cols }, { "launch", l_launch }, { "start", l_start }, { "clear", l_clear }, { "clip", l_clip }, { "_notify", l_notify }, { "sleep", l_sleep }, { NULL, NULL } };
 
 static const char *CMDS[] = { "ls", "cd", "pwd", "cat", "cp", "mv", "rm", "mkdir", "rmdir", "edit", "view", "files", "open",
 	"run", "clear", "help", "pkg", "launch", "start", "boot", NULL };
@@ -254,11 +269,23 @@ static bool as_command(const char *line, luaL_Buffer *b) {
 
 static void hook(lua_State *L, lua_Debug *ar) {
 	(void)ar;
-	if (SH(L)->stop) luaL_error(L, "interrupted");
-	if (osGetTime() >= slice_end && lua_isyieldable(L)) lua_yield(L, 0);
+	bool over = osGetTime() >= slice_end && lua_isyieldable(L);
+	if (SH(L)->stop && !(over && told)) { told = true; luaL_error(L, "interrupted"); }
+	if (over) lua_yield(L, 0);   // also when the script caught the interrupt and went on: it mustn't hold up the desktop
+}
+
+static void let_go(Sh *s) {   // its windows stay up without it, unless Tasks stopped it
+	for (int i = nwins - 1; i >= 0; i--) {
+		if (wins[i]->owner != s) continue;
+		wins[i]->owner = NULL;
+		if (s->quiet) wm_close(wins[i]);
+	}
 }
 
 static void finish(Sh *s) {
+	let_go(s);
+	s->ending = 0;
+	if (s->win) s->quiet = false;
 	blog("ran in %llu ms", osGetTime() - s->t0);
 	shells_busy--;
 	luaL_unref(s->L, LUA_REGISTRYINDEX, s->co_ref);
@@ -288,7 +315,9 @@ static void run_line(Sh *s, const char *line) {
 		luaL_pushresult(&b);
 	}
 	const char *code = cmd ? lua_tostring(L, -1) : line;
-	if (!strncmp(code, "bento.app(", 10) && snprintf(s->app, sizeof s->app, "%s", code) >= (int)sizeof s->app) s->app[0] = 0;   // cut short: not kept
+	const char *what = !strncmp(code, "bento.app(", 10) ? code + 10 + strspn(code + 10, "[\"") : line;
+	snprintf(s->what, sizeof s->what, "%.*s", (int)strcspn(what, what == line ? " (=" : "]\""), what);
+	if (what != line && snprintf(s->app, sizeof s->app, "%s", code) >= (int)sizeof s->app) s->app[0] = 0;   // cut short: not kept
 	char *ret = malloc(strlen(line) + 8);
 	sprintf(ret, "return %s", line);
 	int st = cmd ? luaL_loadbuffer(L, code, strlen(code), "=shell")
@@ -311,12 +340,20 @@ static void run_line(Sh *s, const char *line) {
 static bool sh_step(Sh *s) {   // runs a slice of the line; true when it has finished
 	if (!s->co) return true;
 	u64 now = osGetTime();
+	if (s->ending && now >= s->ending) {
+		if (s->stop) { blog("stop: dropped %s", s->what); sh_print(s, "stopped: it ignored the interrupt"); finish(s); return true; }
+		s->stop = true;
+		s->ending = now + 3000;
+	}
 	if (s->stop && now < s->wake) { sh_print(s, "interrupted"); finish(s); return true; }   // asleep: no hook will run
 	if (now < s->wake) return false;
-	slice_end = now + 8;   // ponytail: 8 ms a frame for each running shell; a busy script makes the desktop ~half speed
-	chdir(s->cwd);
+	told = false;
+	static char here[sizeof s->cwd];
+	if (strcmp(here, s->cwd)) chdir(s->cwd);   // only for another shell's folder: it asks the card, for longer than a slice
+	slice_end = osGetTime() + 8;   // ponytail: 8 ms a frame for each running shell; a busy script makes the desktop ~half speed
 	int nres = 0, st = lua_resume(s->co, s->L, 0, &nres);
 	getcwd(s->cwd, sizeof s->cwd);
+	strcpy(here, s->cwd);
 	if (s->win) wm_cmd(s->win, "shell %s", s->cwd);
 	u64 dt = osGetTime() - now;
 	if (dt > 250 && st == LUA_YIELD) {   // one slice that ran long: a C call that blocked. Where the script is now
@@ -352,7 +389,7 @@ static void prompt(Sh *s, char *o, size_t n) {
 static void sh_key(Win *w, int k) {
 	Sh *s = w->st;
 	if (k == 3) {   // Ctrl+C
-		if (s->co) s->stop = true;
+		if (s->co && !s->stop) { s->stop = true; s->ending = osGetTime() + 3000; }
 		else { s->len = s->cur = 0; s->line[0] = 0; sh_print(s, "^C"); }
 		return;
 	}
@@ -366,6 +403,7 @@ static void sh_key(Win *w, int k) {
 		prompt(s, p, sizeof p);
 		strncat(p, s->line, sizeof p - strlen(p) - 1);
 		sh_print(s, p);
+		s->said = s->nout;
 		if (s->len) {
 			if (s->nhist == 32) { free(s->hist[0]); memmove(s->hist, s->hist + 1, sizeof(char *) * 31); s->nhist--; }
 			s->hist[s->nhist++] = strdup(s->line);
@@ -402,7 +440,7 @@ static void sh_draw(Win *w) {
 	int row = rows - in_rows;
 	for (int r = 0; r < in_rows; r++) wtext(w, 0, row + r, in + r * cols, s->co ? C_DIM : C_INK);
 	if (cur >= 0 && w == wm_top() && osGetTime() / 500 % 2 == 0)
-		C2D_DrawRectSolid(w->x + 3 + (cur % cols) * 5, w->y + 12 + 2 + (row + cur / cols) * 10 - 1, 0.5f, 1, 10, C_TITLE);
+		C2D_DrawRectSolid(w->x + 3 + (cur % cols) * 5, w->y + 12 + 2 + (row + cur / cols) * 10 - 1, 0.5f, 1, 10, C_ALERT);
 	// the output above it, newest at the bottom, wrapped; scroll skips rows from the bottom
 	int skip = s->scroll;
 	for (int i = s->nout - 1; i >= 0 && row > 0; i--) {
@@ -413,11 +451,12 @@ static void sh_draw(Win *w) {
 		}
 	}
 	s->scroll -= skip;   // scrolled past the oldest line: settle there
-	if (s->scroll) font_text(&font_small, w->x + w->w - 36, w->y + 14, "[back]", C_TITLE);
+	if (s->scroll) font_text(&font_small, w->x + w->w - 36, w->y + 14, "[back]", C_ALERT);
 }
 
 static void sh_close(Win *w) {
 	Sh *s = w->st;
+	let_go(s);
 	if (s->co) shells_busy--;
 	lua_close(s->L);
 	for (int i = 0; i < s->nout; i++) free(s->out[i]);
@@ -425,7 +464,28 @@ static void sh_close(Win *w) {
 	free(s);
 }
 
-static const App SHELL = { sh_draw, sh_key, sh_close, NULL, sh_tick };
+static const char *sh_button(Win *w, int i, bool tap) {
+	static const char *L[] = { "Copy", "Paste", "Clear", "Stop" };
+	Sh *s = w->st;
+	if (i < 0 || i > (s->co ? 3 : 2)) return NULL;
+	if (tap && i == 0) {   // what the last line said
+		size_t n = 0;
+		for (int k = s->said; k < s->nout; k++) n += strlen(s->out[k]) + 1;
+		char *b = malloc(n + 1);
+		n = 0;
+		for (int k = s->said; b && k < s->nout; k++) n += sprintf(b + n, "%s\n", s->out[k]);
+		if (n) { clip_set(b, n - 1); notify("Shell", "copied what %s said", s->what[0] ? s->what : "it"); }
+		else notify("Shell", "it said nothing to copy");
+		free(b);
+	}
+	else if (tap && i == 1) sh_key(w, 'v' & 0x1f);
+	else if (tap && i == 2) clear(s);
+	else if (tap) sh_key(w, 3);
+	return L[i];
+}
+
+static const App SHELL = { sh_draw, sh_key, sh_close, NULL, sh_tick, sh_button };
+bool shell_is(Win *w) { return w->app == &SHELL; }
 
 static Sh *sh_new(void) {
 	Sh *s = calloc(1, sizeof *s);
@@ -507,9 +567,37 @@ void shell_tick_bg(void) {
 		if (!sh_step(s)) continue;
 		memmove(bg + i, bg + i + 1, sizeof(Sh *) * (--nbg - i));
 		i--;
-		if (s->nout) { s->win = wm_open(&SHELL, s, "Shell", 300, 180); continue; }   // adopted: it said something
+		if (s->nout && !s->quiet) { s->win = wm_open(&SHELL, s, "Shell", 300, 180); continue; }   // adopted: it said something
 		lua_close(s->L);
+		while (s->nout) free(s->out[--s->nout]);
 		for (int k = 0; k < s->nhist; k++) free(s->hist[k]);
 		free(s);
 	}
+}
+
+// ---- for Tasks
+static void task(Task *t, Sh *s) {
+	t->sh = s;
+	t->win = s->win;
+	for (int i = 0; i < nwins && s->co; i++) if (wins[i]->owner == s) t->win = wins[i];   // the app's own, if it has one
+	if (s->win) snprintf(t->name, sizeof t->name, s->co ? "Shell: %s" : "Shell", s->what);
+	else snprintf(t->name, sizeof t->name, t->win ? "%s: %.28s" : "%s", s->what, t->win ? t->win->title : "");
+	strcpy(t->state, s->ending ? "stopping" : s->co ? "running" : "idle");
+	t->kb = lua_gc(s->L, LUA_GCCOUNT);
+}
+
+int shell_tasks(Task *t, int max) {
+	int n = 0;
+	for (int i = 0; i < nbg && n < max; i++) task(&t[n++], bg[i]);
+	for (int i = 0; i < nwins && n < max; i++) if (shell_is(wins[i])) task(&t[n++], wins[i]->st);
+	return n;
+}
+
+void shell_stop(void *sh) {   // closing its windows is how an app is asked to end: it keeps its places and says goodbye
+	Sh *s = sh;
+	if (!s->co || s->ending) return;
+	bool any = false;
+	for (int i = nwins - 1; i >= 0; i--) if (wins[i]->owner == s) { any = true; wm_close(wins[i]); }
+	s->ending = osGetTime() + (any ? 3000 : 0);
+	s->quiet = true;
 }

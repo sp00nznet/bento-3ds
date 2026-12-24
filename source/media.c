@@ -151,6 +151,24 @@ static void image(Job *j) {
 	else snprintf(j->err, sizeof j->err, "not a JPEG or PNG");
 }
 
+u16 *media_picture(const char *path, int maxw, int maxh, int *w, int *h, char *err, size_t n) {   // malloc'd; NULL: err
+	Job j = { .maxw = maxw, .maxh = maxh };
+	FILE *f = fopen(path, "rb");
+	if (f) {
+		fseek(f, 0, SEEK_END);
+		j.inlen = ftell(f);
+		rewind(f);
+		if ((j.in = malloc(j.inlen + 1)) && fread(j.in, 1, j.inlen, f) == j.inlen) image(&j);
+		else snprintf(j.err, sizeof j.err, "%s", j.in ? "can't read it" : "too big to read");
+		fclose(f);
+	} else snprintf(j.err, sizeof j.err, "it isn't there any more");
+	free(j.in);
+	*w = j.w;
+	*h = j.h;
+	snprintf(err, n, "%s", j.err);
+	return (u16 *)j.out;
+}
+
 // ---- running a job while the script yields
 static void job_fn(void *a) { Job *j = a; j->fn(j); j->done = true; }
 

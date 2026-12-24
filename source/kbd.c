@@ -95,6 +95,6 @@ void kbd_draw(void) {
 		char tmp[2] = { 0 };
 		if (k->kind == T_CHAR && shift) { tmp[0] = k->sh; l = tmp; }
 		int len = k->kind >= T_LEFT ? 1 : (int)strlen(l);
-		font_text(&font_big, k->x + (k->w - len * 6) / 2, k->y + (k->h - 10) / 2, l, C_INK);
+		font_text(&font_big, k->x + (k->w - len * 6) / 2, k->y + (k->h - 10) / 2, l, lit ? C_ONSEL : C_INK);
 	}
 }

@@ -197,7 +197,7 @@ char *net_get(const char *url, u32 *len, char *err, size_t en) {
 // where it stopped (a Range request). They go on while apps come and go.
 enum { D_WAIT, D_GET, D_DONE, D_FAIL };
 static const char *DSTATE[] = { "waiting", "getting", "done", "failed" };
-typedef struct { char *url, *path; FILE *f; volatile u64 got, size; volatile int state; volatile bool stop; char err[100]; } Dl;
+typedef struct { char *url, *path; FILE *f; volatile u64 got, size; volatile int state; volatile bool stop; char err[100]; bool told; } Dl;
 static Dl **dls;   // ponytail: never freed (one per episode fetched); prune finished ones if sessions get that long
 static int ndl;
 static LightLock dlk;
@@ -282,6 +282,22 @@ void net_exit(void) {
 // bento.download(url, path) queues a download to path (again, if it failed or was cancelled; nothing if it's queued).
 // bento.downloads() lists them: { url, path, got, size, state = waiting|getting|done|failed, err }.
 // bento.cancel(path) stops one and throws its .part away.
+void net_watch(void) {   // the queue has run dry: what came since the last time it did
+	int done = 0, failed = 0;
+	const char *one = "";
+	for (int i = 0; i < ndl; i++) if (dls[i]->state == D_WAIT || dls[i]->state == D_GET) return;
+	for (int i = 0; i < ndl; i++) {
+		Dl *d = dls[i];
+		if (d->told) continue;
+		d->told = true;
+		if (d->state == D_DONE) { done++; one = strrchr(d->path, '/') ? strrchr(d->path, '/') + 1 : d->path; }
+		else if (strcmp(d->err, "stopped")) failed++;
+	}
+	if (done == 1 && !failed) notify("Downloads", "here: %s", one);
+	else if (done && !failed) notify("Downloads", "%d are here", done);
+	else if (failed) notify("Downloads", done ? "%d failed, the rest are here" : "%d failed", failed);
+}
+
 static Dl *dl_find(const char *path) {
 	for (int i = 0; i < ndl; i++) if (!strcmp(dls[i]->path, path)) return dls[i];
 	return NULL;
@@ -309,6 +325,7 @@ static int l_download(lua_State *L) {
 		d->err[0] = 0;
 		d->stop = false;
 		d->got = d->size = 0;
+		d->told = false;
 		d->state = D_WAIT;
 	}
 	LightLock_Unlock(&dlk);

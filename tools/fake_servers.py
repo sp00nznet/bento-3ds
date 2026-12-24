@@ -10,6 +10,7 @@ import socketserver
 import struct
 import sys
 import threading
+import time
 
 LOG = sys.argv[1] if len(sys.argv) > 1 else "fake_servers.log"
 H = "127.0.0.1"
@@ -57,6 +58,8 @@ class Irc(socketserver.StreamRequestHandler):
                 out(f":alice!a@h PRIVMSG {rest} :hi from alice")
             elif cmd == "PRIVMSG":
                 to, _, text = rest.partition(" :")
+                if text.startswith("psst"):   # late enough for another window to be in front by then
+                    time.sleep(0.5)
                 if not text.startswith("\x01"):
                     out(f":alice!a@h PRIVMSG {to} :you said: {text}")
             elif cmd == "QUIT":

@@ -161,10 +161,34 @@ bool line_key(char *s, int size, int *cur, int k) {   // characters are UTF-8: w
 		memmove(s + c + 1, s + c, n - c + 1);
 		s[c++] = k == K_TAB ? ' ' : k;
 	}
+	else if (k == ('v' & 0x1f)) {   // paste: in one line, and what fits
+		const char *p = clip_get();
+		int m = strlen(p), room = size - 1 - n;
+		while (m && (p[m - 1] == '\n' || p[m - 1] == '\r')) m--;
+		if (m > room) for (m = room; m && (p[m] & 0xC0) == 0x80; ) m--;
+		memmove(s + c + m, s + c, n - c + 1);
+		for (int i = 0; i < m; i++) s[c++] = (unsigned char)p[i] < ' ' ? ' ' : p[i];
+	}
 	else return k == K_BACK || k == K_LEFT || k == K_RIGHT;
 	#undef CONT
 	*cur = c;
 	return true;
+}
+
+// ---- the clipboard
+static char *clip;
+u32 clip_gen;
+
+const char *clip_get(void) { return clip ? clip : ""; }
+
+void clip_set(const char *s, size_t n) {
+	char *c = malloc(n + 1);
+	if (!c) return;
+	memcpy(c, s, n);
+	c[n] = 0;
+	free(clip);
+	clip = c;
+	clip_gen++;
 }
 
 // ---- the client text grid
@@ -186,7 +210,7 @@ void wbar(Win *w, int row, u32 c) {
 static void draw_win(Win *w, bool focused) {
 	int x = w->x, y = w->y;
 	if (!w->max) C2D_DrawRectSolid(x + 3, y + 3, 0.5f, w->w, w->h, C_SHADOW);
-	C2D_DrawRectSolid(x, y, 0.5f, w->w, w->h, C_INK);
+	C2D_DrawRectSolid(x, y, 0.5f, w->w, w->h, C_EDGE);
 	C2D_DrawRectSolid(x + 1, y + 1, 0.5f, w->w - 2, TITLE_H - 1, focused ? C_TITLE : C_TITLE_OFF);
 	C2D_DrawRectSolid(x + 1, y + TITLE_H, 0.5f, w->w - 2, w->h - TITLE_H - 1, C_WIN);
 	font_textn(&font_small, x + 4, y + 2, w->title, C_WHITE, (w->w - 8) / 5);
@@ -205,10 +229,7 @@ static void draw_book(Win *w) {   // (x, y) on the page lands at (400 - y, x) on
 void wm_draw(void) {
 	Win *t = wm_top();
 	if (t && t->book) { draw_book(t); return; }
-	C2D_DrawRectSolid(0, DESK_Y, 0.5f, 400, 240 - DESK_Y, C_DESK);
-	for (int y = DESK_Y + 8; y < 240; y += 16)   // a quiet dot grid
-		for (int x = 8; x < 400; x += 16) C2D_DrawRectSolid(x, y, 0.5f, 1, 1, C_DESK2);
-	font_text(&font_big, 400 - 6 * 5 - 6, 240 - 14, "BENTO", C_DESK2);
+	desk_back();
 	for (int i = 0; i < nwins; i++) if (!wins[i]->book) draw_win(wins[i], i == nwins - 1);   // a page shows only on top
 }
 
@@ -227,7 +248,7 @@ void desk_draw(int y0) {
 	for (int i = 0; i < nwins; i++) {
 		Win *w = wins[i];
 		float x = w->x * S, y = y0 + (w->y - DESK_Y) * S, ww = w->w * S, hh = w->h * S;
-		C2D_DrawRectSolid(x, y, 0.5f, ww, hh, C_INK);
+		C2D_DrawRectSolid(x, y, 0.5f, ww, hh, C_EDGE);
 		C2D_DrawRectSolid(x + 1, y + 1, 0.5f, ww - 2, 10, i == nwins - 1 ? C_TITLE : C_TITLE_OFF);
 		C2D_DrawRectSolid(x + 1, y + 11, 0.5f, ww - 2, hh - 12, C_WIN);
 		C2D_DrawRectSolid(x + ww - 7, y + hh - 7, 0.5f, 6, 6, C_DIM);   // the resize grip

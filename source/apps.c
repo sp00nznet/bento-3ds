@@ -10,7 +10,7 @@
 #include <strings.h>
 #include <sys/stat.h>
 
-static void human(char *o, size_t n, unsigned long long b) {
+void human(char *o, size_t n, unsigned long long b) {
 	const char *u = "BKMGT";
 	double v = b;
 	int i = 0;
@@ -76,8 +76,9 @@ typedef struct {
 } Files;
 enum { B_COPY, B_CUT, B_PASTE, B_RENAME, B_DELETE, B_FOLDER, B_COUNT };
 enum { ARM_ERASE = -1, ARM_EMPTY = -2 };
-static char clip[640];   // the file Copy or Cut took
+static char clip[640];   // the file Copy or Cut took; its path is on the clipboard too
 static bool clip_cut;
+static u32 clip_at;      // clip_gen then: something copied since, anywhere, took its place
 
 static void say(Files *f, const char *fmt, ...) {
 	va_list ap;
@@ -136,7 +137,7 @@ static void files_draw(Win *w) {
 		char line[260];
 		snprintf(line, sizeof line, f->e[i].dir ? "%s/" : "%s", f->e[i].name);
 		if (i == f->sel) wbar(w, r + 1, C_SEL);
-		wtext(w, 1, r + 1, line, f->e[i].dir && i != f->sel ? C_DIR : C_INK);
+		wtext(w, 1, r + 1, line, i == f->sel ? C_ONSEL : f->e[i].dir ? C_DIR : C_INK);
 	}
 	if (!f->n) wtext(w, 1, 1, "(empty)", C_DIM);
 	if (f->n && f->info_for != f->sel) {
@@ -154,7 +155,7 @@ static void files_draw(Win *w) {
 		int cols = wcols(w), at = snprintf(foot, sizeof foot, "%s: %s", f->ask == B_RENAME ? "new name" : "folder", f->in) - (int)strlen(f->in) + f->cur;
 		int off = at >= cols ? at - cols + 1 : 0;   // ponytail: counts bytes, so the cursor is off after accented letters
 		wbar(w, wrows(w) - 1, C_SEL);
-		wtext(w, 0, wrows(w) - 1, foot + off, C_INK);
+		wtext(w, 0, wrows(w) - 1, foot + off, C_ONSEL);
 		if (w == wm_top() && osGetTime() / 500 % 2 == 0)
 			C2D_DrawRectSolid(w->x + 3 + (at - off) * wcw(w), w->y + 14 + (wrows(w) - 1) * wch(w) - 1, 0.5f, 1, wch(w), C_TITLE);
 		return;
@@ -162,7 +163,7 @@ static void files_draw(Win *w) {
 	if (f->say) snprintf(foot, sizeof foot, "%s", f->info);
 	else if (!op_busy(foot, sizeof foot))
 		snprintf(foot, sizeof foot, "%d of %d%s  %s", f->n ? f->sel + 1 : 0, f->n, f->more ? "+" : "", f->n ? f->info : "");
-	wtext(w, 0, wrows(w) - 1, foot, f->say ? C_TITLE : C_DIM);
+	wtext(w, 0, wrows(w) - 1, foot, f->say ? C_ALERT : C_DIM);
 }
 
 // ---- the buttons under DESK, and Ctrl+C X V R D N on the keyboard
@@ -190,10 +191,12 @@ static void files_do(Win *w, int b) {
 		if (b == B_CUT && path_fixed(p)) { say(f, "the console needs that where it is"); break; }
 		strcpy(clip, p);
 		clip_cut = b == B_CUT;
+		clip_set(p, strlen(p));
+		clip_at = clip_gen;
 		say(f, "%s %.24s; now Paste", clip_cut ? "moving" : "copying", name);
 		break;
 	case B_PASTE: {
-		if (!clip[0]) { say(f, "nothing to paste: Copy or Cut first"); break; }
+		if (!clip[0] || clip_at != clip_gen) { say(f, "nothing to paste: Copy or Cut first"); break; }
 		const char *base = strrchr(clip, '/') + 1;
 		join(to, sizeof to, f->path, base);
 		if (clip_cut && !strcasecmp(to, clip)) { say(f, "it's here already"); break; }
@@ -340,6 +343,15 @@ static void files_key(Win *w, int k) {
 static void files_close(Win *w) { Files *f = w->st; free(f->e); free(f); }
 static const App FILES = { files_draw, files_key, files_close, NULL, files_tick, files_button };
 
+void files_watch(void) {   // before the windows' ticks: an operation ended, and the window that says so isn't on top
+	static u32 seen;
+	if (seen == op_gen || op_busy(NULL, 0)) return;
+	seen = op_gen;
+	const char *made, *res = op_result(&made);
+	Win *t = wm_top();
+	if (!(t && t->app == &FILES && ((Files *)t->st)->mine)) notify("Files", "%s", res);
+}
+
 void files_open(const char *path) {
 	Files *f = calloc(1, sizeof *f);
 	f->e = malloc(sizeof(Ent) * MAX_ENT);
@@ -447,7 +459,7 @@ static void about_draw(Win *w) {
 	u64 up = svcGetSystemTick() / SYSCLOCK_ARM11;
 	char l[96], a[16], b[16];
 	int r = 0;
-	wtext(w, 0, r++, "BENTO " BENTO_VER, C_TITLE);
+	wtext(w, 0, r++, "BENTO " BENTO_VER, C_ALERT);
 	wtext(w, 0, r++, "a small desktop for the 3DS", C_DIM);
 	r++;
 	snprintf(l, sizeof l, "console   %s", model < 6 ? MODELS[model] : "unknown"); wtext(w, 0, r++, l, C_INK);

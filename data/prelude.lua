@@ -279,9 +279,11 @@ function B.keep(...)
   B._keep(code .. ')')
 end
 
+function B.notify(text) B._notify(APP and APP.name or 'Shell', tostring(text)) end   -- a notice on the top screen
+
 function help() print([[
 files:  ls [dir]  cd [dir]  pwd  cat f  cp a b  mv a b  rm f  mkdir d  rmdir d
 apps:   open f  edit f  view f  files [dir]  run f.lua  launch f.3dsx  pkg  start app  (packages run by name)
-bento:  boot (start BENTO at power-on)
-shell:  clear  help  sleep(ms)   Up/Down history, Ctrl+C stops, Ctrl+U/D scroll
+bento:  boot (start BENTO at power-on)  bento.notify('done')  bento.clip()
+shell:  clear  help  sleep(ms)   Up/Down history, Ctrl+C stops, Ctrl+V pastes, Ctrl+U/D scroll
 Anything else is Lua 5.4: 2^10, os.date(), for i=1,3 do print(i) end]]) end

@@ -29,7 +29,7 @@
 // Keys queue up for the script: "up", "enter", "a", "^c"... and "line" (with its text) when Enter ends a prompt.
 #define K_LINE 0x200
 #define LW_MAX 2000
-typedef struct { char *s; u32 c; } Line;
+typedef struct { char *s; int c; } Line;   // c: its place in the palette, so a new theme reaches it
 typedef struct {
 	Win *win;
 	bool open, alive;    // the window is up / the Lua object exists: freed when both are false
@@ -97,8 +97,8 @@ static void canvas_draw(Win *win, LW *w) {
 	C2D_DrawImageAt(img, win->x + 1, win->y + 13, 0.5f, NULL, 1.0f, 1.0f);
 	if (w->ptr && w->px >= 0 && w->py >= 0 && w->px < vw && w->py < vh) {   // the pointer: a crosshair, dark-edged
 		float x = win->x + 1 + w->px, y = win->y + 13 + w->py;
-		C2D_DrawRectSolid(x - 5, y - 1, 0.5f, 11, 3, C_INK);
-		C2D_DrawRectSolid(x - 1, y - 5, 0.5f, 3, 11, C_INK);
+		C2D_DrawRectSolid(x - 5, y - 1, 0.5f, 11, 3, C_EDGE);
+		C2D_DrawRectSolid(x - 1, y - 5, 0.5f, 3, 11, C_EDGE);
 		C2D_DrawRectSolid(x - 4, y, 0.5f, 9, 1, C_SEL);
 		C2D_DrawRectSolid(x, y - 4, 0.5f, 1, 9, C_SEL);
 	}
@@ -117,13 +117,13 @@ static void lw_draw(Win *win) {
 		int r = rows - 1 - (w->status[0] ? 1 : 0);
 		wtext(win, 0, r, in + off, C_INK);
 		if (win == wm_top() && osGetTime() / 500 % 2 == 0)
-			C2D_DrawRectSolid(win->x + 3 + (pl + w->cur - off) * wcw(win), win->y + 12 + 2 + r * wch(win) - 1, 0.5f, 1, wch(win), C_TITLE);
+			C2D_DrawRectSolid(win->x + 3 + (pl + w->cur - off) * wcw(win), win->y + 12 + 2 + r * wch(win) - 1, 0.5f, 1, wch(win), C_ALERT);
 	}
 	if (w->follow) {   // from the newest line up
 		int row = bottom;
 		for (int i = w->n - 1; i >= 0 && row > 0; i--) {
 			int lr = rows_of(w->ln[i].s, cols);
-			for (int r = lr - 1; r >= 0 && row > 0; r--) wtext(win, 0, --row, u8skip(w->ln[i].s, r * cols), w->ln[i].c);
+			for (int r = lr - 1; r >= 0 && row > 0; r--) wtext(win, 0, --row, u8skip(w->ln[i].s, r * cols), pal[w->ln[i].c]);
 		}
 		return;
 	}
@@ -141,7 +141,7 @@ static void lw_draw(Win *win) {
 		int lr = rows_of(w->ln[i].s, cols);
 		for (int r = 0; r < lr && row < bottom; r++, row++) {
 			if (i == w->sel) wbar(win, row, C_SEL);
-			wtext(win, 0, row, u8skip(w->ln[i].s, r * cols), i == w->sel ? C_INK : w->ln[i].c);
+			wtext(win, 0, row, u8skip(w->ln[i].s, r * cols), i == w->sel ? C_ONSEL : pal[w->ln[i].c]);
 		}
 	}
 }
@@ -153,16 +153,34 @@ static void lw_close(Win *win) {
 	if (!w->alive) lw_free(w);
 }
 
-static const App LUAWIN = { lw_draw, lw_key, lw_close, NULL, NULL };
+static const char *lw_button(Win *win, int i, bool tap) {   // Copy: the selected line, or all of them
+	LW *w = win->st;
+	if (w->canvas || i < 0 || i > w->prompting) return NULL;
+	if (i == 1) { if (tap) lw_key(win, 'v' & 0x1f); return "Paste"; }
+	if (!tap) return "Copy";
+	int from = w->sel >= 0 ? w->sel : 0, to = w->sel >= 0 ? w->sel + 1 : w->n;
+	size_t n = 0;
+	for (int k = from; k < to; k++) n += strlen(w->ln[k].s) + 1;
+	char *b = malloc(n + 1);
+	n = 0;
+	for (int k = from; b && k < to; k++) n += sprintf(b + n, "%s\n", w->ln[k].s);
+	if (n) clip_set(b, n - 1);
+	if (n && w->sel >= 0) notify(win->title, "copied: %.80s", b);
+	else notify(win->title, n ? "copied all of it" : "nothing to copy");
+	free(b);
+	return "Copy";
+}
+
+static const App LUAWIN = { lw_draw, lw_key, lw_close, NULL, NULL, lw_button };
 
 #define CHECK_W(L) LW *w = *(LW **)luaL_checkudata(L, 1, "bento.win")
 
-static u32 color_arg(lua_State *L, int i) {
-	const struct { const char *n; u32 c; } C[] = { { "ink", C_INK }, { "dim", C_DIM }, { "title", C_TITLE },
-		{ "link", C_DIR }, { "sel", C_SEL }, { "alert", C_TITLE } };
+static int color_arg(lua_State *L, int i) {
+	static const struct { const char *n; int c; } C[] = { { "ink", PAL_INK }, { "dim", PAL_DIM }, { "title", PAL_ALERT },
+		{ "link", PAL_DIR }, { "sel", PAL_SEL }, { "alert", PAL_ALERT } };
 	const char *n = luaL_optstring(L, i, "ink");
 	for (unsigned k = 0; k < sizeof C / sizeof *C; k++) if (!strcmp(C[k].n, n)) return C[k].c;
-	return C_INK;
+	return PAL_INK;
 }
 
 static int w_new(lua_State *L) {
@@ -219,6 +237,7 @@ static int w_clear(lua_State *L) {
 }
 
 static int w_count(lua_State *L) { CHECK_W(L); lua_pushinteger(L, w->n); return 1; }
+static int w_focused(lua_State *L) { CHECK_W(L); lua_pushboolean(L, w->open && w->win == wm_top()); return 1; }
 static int w_isopen(lua_State *L) { CHECK_W(L); lua_pushboolean(L, w->open); return 1; }
 static int w_follow(lua_State *L) { CHECK_W(L); w->follow = lua_toboolean(L, 2); return 0; }
 // w:font('big' | 'small'): the 6x10 font (cells 6x12) for reading, or the usual 5x8
@@ -306,11 +325,6 @@ static int w_close(lua_State *L) { CHECK_W(L); if (w->open) wm_close(w->win); re
 // ---- pixels: w:canvas(width, height) turns the window into an RGB565 picture (lines no longer show);
 // w:blit(x, y, w, h, data) writes w*h little-endian RGB565 pixels at x, y (clipped); w:fill(x, y, w, h, rgb565);
 // w:pointer(x, y) shows a crosshair, w:pointer() hides it. canvas returns the size it got.
-static inline u32 tiled(int x, int y, int w) {   // 8x8 Morton tiles, as the GPU wants (font.c has the same)
-	return (((y >> 3) * (w >> 3) + (x >> 3)) << 6) + ((x & 1) | ((y & 1) << 1) | ((x & 2) << 1) |
-		((y & 2) << 2) | ((x & 4) << 2) | ((y & 4) << 3));
-}
-
 static int pow2(int v, int lo) { int p = lo; while (p < v) p <<= 1; return p; }
 
 static int w_canvas(lua_State *L) {
@@ -422,7 +436,7 @@ static int l_vncauth(lua_State *L) {
 }
 
 static const luaL_Reg WIN_METHODS[] = { { "add", w_add }, { "set", w_set }, { "clear", w_clear }, { "count", w_count },
-	{ "isopen", w_isopen }, { "follow", w_follow }, { "cols", w_cols }, { "rows", w_rows }, { "select", w_select },
+	{ "isopen", w_isopen }, { "focused", w_focused }, { "follow", w_follow }, { "cols", w_cols }, { "rows", w_rows }, { "select", w_select },
 	{ "top", w_top }, { "title", w_title }, { "status", w_status }, { "prompt", w_prompt }, { "wait", w_wait },
 	{ "close", w_close }, { "canvas", w_canvas }, { "blit", w_blit }, { "fill", w_fill }, { "pointer", w_pointer }, { "book", w_book }, { "font", w_font },
 	{ NULL, NULL } };

@@ -43,6 +43,9 @@ local function handle(line)
     local act = text:match('^\1ACTION (.*)\1$')
     if act then say('* ' .. who .. ' ' .. act, 'link')
     else say((to:sub(1, 1) == '#' and '' or '[pm] ') .. '<' .. who .. '> ' .. text) end
+    if bento.notify and not w:focused() and (to:sub(1, 1) ~= '#' or text:lower():find(cfg.nick:lower(), 1, true)) then   -- to you, and you're elsewhere (0.10)
+      bento.notify('<' .. who .. '> ' .. (act or text))
+    end
   elseif cmd == 'JOIN' then say(who .. ' joined ' .. (rest:match('^:?(%S+)') or ''), 'dim')
   elseif cmd == 'PART' or cmd == 'QUIT' then say(who .. ' left', 'dim')
   elseif cmd == 'NICK' then

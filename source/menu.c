@@ -32,10 +32,10 @@ static const Tile SYS[PER] = {   // main.c's launch() goes by these places
 		".#dd#dd#dd#.", ".#dd#dd#dd#.", ".#dd#dd#dd#.", ".#dd#dd#dd#.", ".#dd#dd#dd#.", ".##########." } },
 	{ "Packages", "get more apps", { "............", "....####....", "..##yyyy##..", "##yyyyyyyy##", "#y##yyyy##y#", "#yyy####yyy#",
 		"#yyyy##yyyy#", "#yyyy##yyyy#", "#yyyy##yyyy#", "##yyy##yyy##", "..##y##y##..", "....####...." } },
-	{ "About", "this console", { "....bbbb....", "..bbbbbbbb..", ".bbbbwwbbbb.", ".bbbbwwbbbb.", "bbbbbbbbbbbb", "bbbbwwwbbbbb",
-		"bbbbbwwbbbbb", "bbbbbwwbbbbb", ".bbbbwwbbbb.", ".bbbwwwwbbb.", "..bbbbbbbb..", "....bbbb...." } },
-	{ "Close all", "every window", { "............", ".rr......rr.", ".rrr....rrr.", "..rrr..rrr..", "...rrrrrr...", "....rrrr....",
-		"....rrrr....", "...rrrrrr...", "..rrr..rrr..", ".rrr....rrr.", ".rr......rr.", "............" } },
+	{ "Settings", "colors, wallpaper", { "............", "..yy........", "##yy########", "..yy........", "............", ".......rr...",
+		"#######rr###", ".......rr...", "............", "....bb......", "####bb######", "....bb......" } },
+	{ "Tasks", "what's running", { "############", "#rrrrrrrrrr#", "############", "#wwwwwwwwww#", "#wggwddddww#", "#wwwwwwwwww#",
+		"#wggwdddwww#", "#wwwwwwwwww#", "#wyywddddww#", "#wwwwwwwwww#", "############", "............" } },
 	{ "Exit", "back to HOME", { ".....rr.....", ".....rr.....", "..rr.rr.rr..", ".rr..rr..rr.", ".rr..rr..rr.", "rr...rr...rr",
 		"rr........rr", "rr........rr", ".rr......rr.", ".rrr....rrr.", "..rrrrrrrr..", "....rrrr...." } },
 };
@@ -84,6 +84,7 @@ static void load(Tile *t) {   // its line and its icon; one tile a frame, so a s
 }
 
 void menu_rescan(void) { stale = true; }
+const char *menu_app(int i) { if (stale) scan(); return i >= 0 && i < napps ? apps[i].name : NULL; }
 
 static int pages(void) { return 1 + (napps ? (napps + PER - 1) / PER : 1); }
 
@@ -132,7 +133,7 @@ void menu_draw(void) {
 		char l[16];
 		if (p < 2) strcpy(l, p ? "Apps" : "BENTO"); else snprintf(l, sizeof l, "Apps %d", p);
 		C2D_DrawRectSolid(7 + p * TAB_W, TAB_Y, 0.5f, TAB_W - 4, 18, p == menu_page ? C_SEL : C_TITLE_OFF);
-		font_text(&font_small, 7 + p * TAB_W + (TAB_W - 4 - 5 * (int)strlen(l)) / 2, TAB_Y + 5, l, p == menu_page ? C_INK : C_WHITE);
+		font_text(&font_small, 7 + p * TAB_W + (TAB_W - 4 - 5 * (int)strlen(l)) / 2, TAB_Y + 5, l, p == menu_page ? C_ONSEL : C_WHITE);
 	}
 }
 

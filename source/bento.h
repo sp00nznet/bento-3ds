@@ -7,24 +7,35 @@
 #include <stdbool.h>
 #include "font.h"
 
-#define BENTO_VER "0.9.1"
+#define BENTO_VER "0.10.0"
 #define BENTO_DIR "sdmc:/3ds/bento"
 #define TRASH BENTO_DIR "/trash"
 
-#define C_DESK      C2D_Color32(0x30, 0x3a, 0x40, 0xff)
-#define C_DESK2     C2D_Color32(0x3a, 0x46, 0x4d, 0xff)
-#define C_BAR       C2D_Color32(0x16, 0x1c, 0x20, 0xff)
-#define C_BARTEXT   C2D_Color32(0xd8, 0xdc, 0xd0, 0xff)
-#define C_WIN       C2D_Color32(0xec, 0xe8, 0xdc, 0xff)
-#define C_INK       C2D_Color32(0x1e, 0x22, 0x24, 0xff)
-#define C_DIM       C2D_Color32(0x86, 0x8c, 0x84, 0xff)
-#define C_TITLE     C2D_Color32(0xc8, 0x55, 0x3d, 0xff)
-#define C_TITLE_OFF C2D_Color32(0x6b, 0x77, 0x7d, 0xff)
-#define C_SEL       C2D_Color32(0xf2, 0xb1, 0x34, 0xff)
-#define C_DIR       C2D_Color32(0x2a, 0x5d, 0x8f, 0xff)
+// the colors: the theme's (settings.c), and a few that stay
+enum { PAL_DESK, PAL_DESK2, PAL_BAR, PAL_BARTEXT, PAL_WIN, PAL_INK, PAL_DIM, PAL_TITLE, PAL_TITLE_OFF, PAL_SEL, PAL_ONSEL, PAL_DIR, PAL_ALERT, PAL_EDGE, PAL_N };
+extern u32 pal[PAL_N];
+#define C_DESK      pal[PAL_DESK]
+#define C_DESK2     pal[PAL_DESK2]
+#define C_BAR       pal[PAL_BAR]
+#define C_BARTEXT   pal[PAL_BARTEXT]
+#define C_WIN       pal[PAL_WIN]
+#define C_INK       pal[PAL_INK]
+#define C_DIM       pal[PAL_DIM]
+#define C_TITLE     pal[PAL_TITLE]       // behind white text
+#define C_TITLE_OFF pal[PAL_TITLE_OFF]
+#define C_SEL       pal[PAL_SEL]
+#define C_ONSEL     pal[PAL_ONSEL]       // text on C_SEL
+#define C_DIR       pal[PAL_DIR]
+#define C_ALERT     pal[PAL_ALERT]       // text in a window, and cursors
+#define C_EDGE      pal[PAL_EDGE]        // around windows
 #define C_GREEN     C2D_Color32(0x4f, 0x8a, 0x4b, 0xff)
 #define C_SHADOW    C2D_Color32(0x0c, 0x10, 0x12, 0x90)
 #define C_WHITE     C2D_Color32(0xff, 0xff, 0xff, 0xff)
+
+static inline u32 tiled(int x, int y, int w) {   // a texture's pixel: 8x8 Morton tiles, as the GPU wants (font.c has the same)
+	return (((y >> 3) * (w >> 3) + (x >> 3)) << 6) + ((x & 1) | ((y & 1) << 1) | ((x & 2) << 1) |
+		((y & 2) << 2) | ((x & 4) << 2) | ((y & 4) << 3));
+}
 
 // keys sent to a window: printable ASCII, Ctrl+letter as 1..26, or one of these
 enum { K_UP = 0x100, K_DOWN, K_LEFT, K_RIGHT, K_ENTER, K_BACK, K_ESC, K_TAB };
@@ -49,6 +60,7 @@ struct Win {
 	bool big;                   // client text in the 6x10 font (cells 6x12)
 	char cmd[400];              // what opens it again, for the session ("files sdmc:/music"); empty: it doesn't come back
 	int z;                      // its place in the order while a session comes back (wm_place)
+	void *owner;                // the Shell or task whose script opened it (shell.c), while that runs
 };
 typedef struct { int x, y, w, h, max, z; } Place;
 
@@ -77,7 +89,11 @@ void wbar(Win *w, int row, u32 c);
 void wm_title(Win *w, const char *fmt, ...);
 void wm_cmd(Win *w, const char *fmt, ...);   // sets w->cmd
 void wm_place(Win *w, const Place *at);      // where the session had it
-bool line_key(char *s, int size, int *cur, int k);   // a key for a line being typed (Back, arrows, characters); false: not one
+bool line_key(char *s, int size, int *cur, int k);   // a key for a line being typed (Back, arrows, characters, Ctrl+V); false: not one
+// the clipboard: one text for every app
+extern u32 clip_gen;                 // goes up when it changes
+void clip_set(const char *s, size_t n);
+const char *clip_get(void);          // "": nothing copied
 // the DESK panel on the bottom screen
 void desk_draw(int y0);
 void desk_touch(bool down, int x, int y);
@@ -93,6 +109,8 @@ void files_open(const char *path);
 void viewer_open(const char *path);
 void about_open(void);
 bool file_open(const char *path, char *why, size_t n);   // in the app its kind of file belongs to; false: that isn't installed
+void files_watch(void);                    // once a frame: a notice when a copy ends and nobody is looking
+void human(char *o, size_t n, unsigned long long b);   // 12 MB
 
 // ops.c: file operations on their own thread, one at a time
 enum { OP_COPY, OP_MOVE, OP_TRASH, OP_RENAME, OP_MKDIR, OP_ERASE };
@@ -111,9 +129,12 @@ extern int menu_page;
 void menu_draw(void);
 int menu_tap(int x, int y);
 void menu_rescan(void);                     // packages came or went
+const char *menu_app(int i);                // the installed packages' names; NULL after the last
 
 // session.c
 bool session_start(bool skip);
+extern bool session_bad;                    // BENTO didn't last with what it opened last time
+bool session_has(const char *app);          // the session brought this package back
 void session_tick(void);
 void session_end(void);
 bool is_text(const char *path, long max);   // readable, no NUL in its first KB, at most max bytes
@@ -126,6 +147,24 @@ bool shell_start(const char *cmd);         // the same line with no window: a ba
 bool shell_restore(const char *app, const Place *at);   // a package from the session (its Win.cmd, after "app ")
 void shell_tick_bg(void);                  // once a frame, from main
 void editor_open(const char *path);         // a text file, new or not; anything else goes to the Viewer
+typedef struct { void *sh; Win *win; char name[48], state[12]; int kb; } Task;
+int shell_tasks(Task *t, int max);          // every Shell and background task
+bool shell_is(Win *w);
+void shell_stop(void *sh);                  // its windows close; what hasn't ended 3 s later is interrupted, then dropped
+
+// tasks.c
+void tasks_open(void);
+void notify(const char *from, const char *fmt, ...);   // a notice on the top screen for a few seconds
+void notices_draw(void);
+
+// settings.c
+extern bool set_h12, set_keep;              // a 12-hour clock; windows come back
+void settings_load(void);                   // the colors too: before anything is drawn
+void settings_autostart(void);
+void settings_tick(void);
+void settings_exit(void);
+void settings_open(void);
+void desk_back(void);                       // the desktop: the wallpaper
 
 // bentolib.c, shell.c (Lua side)
 struct lua_State;
@@ -144,10 +183,12 @@ void music_stop(void);
 float music_volume(float d);                // the gain (1 = as the file is), changed by d and saved
 void music_exit(void);
 void media_open(struct lua_State *L);       // bento.archive, bento.unpack, bento.image
+u16 *media_picture(const char *path, int maxw, int maxh, int *w, int *h, char *err, size_t n);   // JPEG or PNG, as RGB565; slow: on a thread
 
 // net.c
 void net_init(void);
 void net_exit(void);                       // stops the downloads
+void net_watch(void);                      // once a frame: a notice when the downloads are done
 void net_open_lua(struct lua_State *L);    // bento.download, downloads, cancel
 char *net_get(const char *url, u32 *len, char *err, size_t errn);   // http:// or nfs://; malloc'd, NUL-terminated
 #include <stdio.h>
@@ -163,4 +204,5 @@ bool ui_launch(const char *path, bool back, char *err, size_t n);   // a .3dsx, 
 void ui_want_keys(void);                    // show the keyboard: a typing app just opened
 int ui_panel(int p);                        // which panel is on the bottom screen; p >= 0 changes it
 void ui_desk(void);
+void ui_close_all(void);                    // but what has unsaved work
 extern char self_path[256];                 // BENTO's own .3dsx
