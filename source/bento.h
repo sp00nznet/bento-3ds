@@ -7,7 +7,7 @@
 #include <stdbool.h>
 #include "font.h"
 
-#define BENTO_VER "0.10.0"
+#define BENTO_VER "0.11.0"
 #define BENTO_DIR "sdmc:/3ds/bento"
 #define TRASH BENTO_DIR "/trash"
 
@@ -159,12 +159,20 @@ void notices_draw(void);
 
 // settings.c
 extern bool set_h12, set_keep;              // a 12-hour clock; windows come back
+extern bool set_chime, set_back;            // the chimes; this start is the return from a program
+void settings_leave(void);                  // for a program that comes back to BENTO: the next start is set_back
 void settings_load(void);                   // the colors too: before anything is drawn
 void settings_autostart(void);
 void settings_tick(void);
 void settings_exit(void);
 void settings_open(void);
 void desk_back(void);                       // the desktop: the wallpaper
+
+// splash.c
+void splash_start(bool in);                 // in: BENTO starts; else it ends
+bool splash_up(void);
+void splash_end(void);
+void splash_draw(C3D_RenderTarget *top, C3D_RenderTarget *bot);
 
 // bentolib.c, shell.c (Lua side)
 struct lua_State;
@@ -182,6 +190,8 @@ void music_skip(int d);                     // d songs on (or back)
 void music_stop(void);
 float music_volume(float d);                // the gain (1 = as the file is), changed by d and saved
 void music_exit(void);
+bool chime(bool in);                       // plays the startup chime (or the exit one) over anything else; false: no sound
+bool chime_over(void);
 void media_open(struct lua_State *L);       // bento.archive, bento.unpack, bento.image
 u16 *media_picture(const char *path, int maxw, int maxh, int *w, int *h, char *err, size_t n);   // JPEG or PNG, as RGB565; slow: on a thread
 

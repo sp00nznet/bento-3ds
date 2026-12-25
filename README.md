@@ -16,7 +16,7 @@ sleep keep working.
 
 1. You need a 3DS or 2DS with [Luma3DS](https://github.com/LumaTeam/Luma3DS) and the Homebrew Launcher.
 2. Copy `bento.3dsx` from the [latest release](https://github.com/sp00nznet/bento-3ds/releases) to `sdmc:/3ds/`.
-3. For music and podcasts, run DSP1 once. It saves the sound firmware as `sdmc:/3ds/dspfirm.cdc`.
+3. For music, podcasts and BENTO's chimes, run DSP1 once. It saves the sound firmware as `sdmc:/3ds/dspfirm.cdc`.
 4. Start BENTO, open **Packages** in the menu and install what you like: `pkg install music`.
 
 Packages come from this repo over HTTPS. Nothing else needs setting up.
@@ -135,6 +135,7 @@ ignores that too is dropped.
 | Wallpaper | Dots, plain, or a JPEG or PNG you put in `sdmc:/3ds/bento/wallpaper`. It fills the screen |
 | Brightness | Five steps, or as the console has it. The console's own comes back when BENTO ends |
 | Clock | 24 or 12 hours |
+| Chimes | A tune when BENTO starts and one at Exit. Any button skips them |
 | Windows come back | Whether they do after a restart |
 | Power on into BENTO | [See below](#power-on-into-bento) |
 | About this console | Its model, kernel, memory, SD space, battery, Wi-Fi and uptime |

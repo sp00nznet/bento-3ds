@@ -64,6 +64,7 @@ button DOWN
 button DOWN
 button DOWN
 button DOWN
+button DOWN
 button A
 wait 300
 shot about
@@ -1253,6 +1254,7 @@ button DOWN
 button DOWN
 button DOWN
 button DOWN
+button DOWN
 button RIGHT
 wait 200
 shot settings-apps
@@ -1282,7 +1284,7 @@ TASKS_EXPECT = [
     r"\| stopped: it ignored the interrupt",              # the same in a Shell, with Ctrl+C
     r"stop: dropped while",
     r"wallpaper hills\.png: 512x341",
-    r"settings: Night, wallpaper hills\.png, brightness \d, clock 12, windows 1, start polite $",
+    r"settings: Night, wallpaper hills\.png, brightness \d, clock 12, chimes 1, windows 1, start polite $",
     r"settings: kept",
     r"=== start 2 ===(.*\n)*?.*start with BENTO: polite",
     r"=== start 2 ===(.*\n)*?.*wallpaper hills\.png: 512x341",
@@ -1293,6 +1295,60 @@ TASKS_EXPECT = [
     r"=== start 4 ===(.*\n)*?.*shot set-alone \(2 windows, top: Polite at",
     r"=== start 4 ===(.*\n)*?.*shot set-closed \(0 windows",
 ]
+
+
+# 0.11: the splash and the chimes, in three starts. With the chime, then turned off, on and off again in Settings; off at
+# the next start; and on, but back from a program (as the file says after a launch): quiet going in, the chime at Exit.
+CHIME = [r"""wait 1250
+shot splash
+wait 2500
+shot chime-desktop
+panel MENU
+tap 57 166
+wait 300
+button DOWN
+button DOWN
+button DOWN
+button DOWN
+button RIGHT
+wait 300
+button RIGHT
+wait 300
+shot chime-settings
+button RIGHT
+wait 1500
+panel MENU
+tap 265 166
+""", r"""wait 500
+quit
+""", r"""wait 2000
+panel MENU
+tap 265 166
+wait 700
+shot splash-exit
+"""]
+CHIME_EXPECT = [
+    r"splash: in, chime\n(.*\n)*?.*shot splash \((.*\n)*?.*shot chime-desktop \(1 windows, top: Files",
+    r"chimes 0, (.*\n)*?.*chimes 1, (.*\n)*?.*chimes 0, ",
+    r"splash: out, chimes are off",
+    r"=== start 2 ===(.*\n)*?.*splash: in, chimes are off",
+    r"=== start 3 ===(.*\n)*?.*splash: in, back from a program",
+    r"=== start 3 ===(.*\n)*?.*splash: out, chime\n(.*\n)*?.*shot splash-exit (.*\n)*?.*splash: the chime played out\n(.*\n)*?.*\d quit",
+]
+
+
+def chime_setup(d):
+    fw = d.parent / "dspfirm.cdc"
+    if not fw.exists():
+        fw.write_bytes(b"\0" * 1024)
+
+
+def chime_between(d, start, kept):
+    s = (d / "settings").read_bytes() if (d / "settings").exists() else b""
+    want = b"\nchimes=yes\nback=no\n" if start == 3 else b"\nchimes=no\nback=no\n"
+    if start == 2:
+        (d / "settings").write_bytes(s.replace(want, b"\nchimes=yes\nback=yes\n")[:4096])
+    return [] if want in s and len(s) == 4096 else [f"the settings after start {start}: {s[:120]!r}, {len(s)} bytes"]
 
 
 def tasks_setup(d):
@@ -1701,7 +1757,7 @@ def from_bmp(bmp, png):
 
 
 # Scenarios that share a port or a server stay in one lane; the rest are spread to end at about the same time.
-LANES = [["net", "gemini", "vnc", "boot", "clip"], ["music", "session", "pkg", "tour"], ["deadzone", "octoquill", "shell"], ["comics", "files", "books", "tasks"]]
+LANES = [["net", "gemini", "vnc", "boot", "clip", "chime"], ["music", "session", "pkg", "tour"], ["deadzone", "octoquill", "shell"], ["comics", "files", "books", "tasks"]]
 
 
 def run_all():
@@ -1767,7 +1823,7 @@ def drive(d, a, script):
 def main():
     sys.stdout.reconfigure(errors="replace")   # the console's codepage can't show every character a book has
     ap = argparse.ArgumentParser()
-    ap.add_argument("mode", choices=["tour", "shell", "pkg", "net", "gemini", "vnc", "music", "comics", "books", "deadzone", "octoquill", "files", "session", "boot", "clip", "tasks", "all", "title", "script"])
+    ap.add_argument("mode", choices=["tour", "shell", "pkg", "net", "gemini", "vnc", "music", "comics", "books", "deadzone", "octoquill", "files", "session", "boot", "clip", "tasks", "chime", "all", "title", "script"])
     ap.add_argument("--script", help="script mode: an autopilot file to run (no checks)")
     ap.add_argument("--secs", type=int, default=120)
     ap.add_argument("--pkgs", default="", help="script mode: packages from pkgs/ to install first, comma-separated")
@@ -1776,7 +1832,7 @@ def main():
     if a.mode == "all":
         return run_all()
     d = instance()
-    script = None if a.mode == "title" else Path(a.script).read_text() if a.mode == "script" else {"tour": TOUR, "shell": SHELL, "pkg": PKG, "net": NET, "gemini": GEMINI, "vnc": VNC, "music": MUSIC, "comics": COMICS, "books": BOOKS, "deadzone": DEADZONE, "octoquill": OCTOQUILL, "files": FILES, "session": SESSION, "boot": BOOT, "clip": CLIP, "tasks": TASKS}[a.mode]
+    script = None if a.mode == "title" else Path(a.script).read_text() if a.mode == "script" else {"tour": TOUR, "shell": SHELL, "pkg": PKG, "net": NET, "gemini": GEMINI, "vnc": VNC, "music": MUSIC, "comics": COMICS, "books": BOOKS, "deadzone": DEADZONE, "octoquill": OCTOQUILL, "files": FILES, "session": SESSION, "boot": BOOT, "clip": CLIP, "tasks": TASKS, "chime": CHIME}[a.mode]
     server = None
     missing = []
     irc_log = None
@@ -1788,8 +1844,8 @@ def main():
         music_setup(d)
     if a.mode == "comics":
         comics_setup(d)
-    if a.mode in ("books", "files", "session", "boot", "clip", "tasks"):
-        {"books": books_setup, "files": files_setup, "session": session_setup, "boot": boot_setup, "clip": clip_setup, "tasks": tasks_setup}[a.mode](d)
+    if a.mode in ("books", "files", "session", "boot", "clip", "tasks", "chime"):
+        {"books": books_setup, "files": files_setup, "session": session_setup, "boot": boot_setup, "clip": clip_setup, "tasks": tasks_setup, "chime": chime_setup}[a.mode](d)
     if a.mode == "deadzone":
         server, irc_log, host = deadzone_setup(d)
     if a.mode == "octoquill":
@@ -1808,7 +1864,7 @@ def main():
         for i, s in enumerate(script, 1):
             kept["log"] = drive(d, a, s)
             text += f"=== start {i} ===\n{kept['log']}"
-            missing += {"session": session_between, "boot": boot_between, "tasks": tasks_between}[a.mode](d, i, kept)
+            missing += {"session": session_between, "boot": boot_between, "tasks": tasks_between, "chime": chime_between}[a.mode](d, i, kept)
     else:
         text = drive(d, a, script)
     if server:
@@ -1823,7 +1879,7 @@ def main():
         (d / junk).unlink(missing_ok=True)
     if (d / "t").is_dir():
         (d / "t").rmdir()
-    missing += [e for e in {"clip": CLIP_EXPECT, "tasks": TASKS_EXPECT, "files": FILES_EXPECT, "session": SESSION_EXPECT, "boot": BOOT_EXPECT, "tour": EXPECT, "shell": SHELL_EXPECT, "pkg": PKG_EXPECT, "net": NET_EXPECT, "gemini": GEMINI_EXPECT, "vnc": VNC_EXPECT, "music": MUSIC_EXPECT, "comics": COMICS_EXPECT, "books": BOOKS_EXPECT, "deadzone": DEADZONE_EXPECT, "octoquill": OCTOQUILL_EXPECT}[a.mode]
+    missing += [e for e in {"chime": CHIME_EXPECT, "clip": CLIP_EXPECT, "tasks": TASKS_EXPECT, "files": FILES_EXPECT, "session": SESSION_EXPECT, "boot": BOOT_EXPECT, "tour": EXPECT, "shell": SHELL_EXPECT, "pkg": PKG_EXPECT, "net": NET_EXPECT, "gemini": GEMINI_EXPECT, "vnc": VNC_EXPECT, "music": MUSIC_EXPECT, "comics": COMICS_EXPECT, "books": BOOKS_EXPECT, "deadzone": DEADZONE_EXPECT, "octoquill": OCTOQUILL_EXPECT}[a.mode]
                if not re.search(e.replace(r"(.*\n)*?.*", ".*?"), text, re.M | re.S)]   # the same, minus the exponential backtracking
     if a.mode == "gemini":   # what BENTO remembered must be the servers' real certificates
         real = dict(l.split() for l in Path(str(irc_log) + ".fingerprints").read_text().splitlines())

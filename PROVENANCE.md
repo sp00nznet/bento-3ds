@@ -4,6 +4,8 @@
 |---|---|---|---|
 | `data/font5x8.bdf` | X11 misc-fixed `5x8.bdf`, [xorg/font/misc-misc](https://gitlab.freedesktop.org/xorg/font/misc-misc) @ c4e2af05 (Markus Kuhn's ucs-fonts), via gibson-pocket-3ds | public domain ("Public domain font. Share and enjoy.") | 72dbfa5359a1f327ce87b9db6371bdc98c057619605532c0010550ac76b08a35 |
 | `data/font6x10.bdf` | X11 misc-fixed `6x10.bdf`, same repo and commit | public domain | 99abf27fa2ca5a5171cad3df13aed2d4c55e73698cb141981b3e2268c733f64c |
+| `data/start.pcm` | "Startup Chime", made by sp00nznet with Suno (Pro plan), 2026-12-25; to mono, 22050 Hz, -1.2 dB, faded over its last 0.4 s | MIT | c2e3a22d2588beb34e3ebce2e98d8cd3f78f322fddaaf91d347f90ad85f5b438 |
+| `data/exit.pcm` | "Startup Chime (1)", the same way; its first 2.3 s, -0.5 dB, faded over the last 0.6 s | MIT | dc8c0e7e957318ba5941fec1e5c93fa12c37f7d394168ca185d1e00e325eaca7 |
 | `source/font.c`, `source/font.h` | gibson-pocket-3ds (ours), `font_textn` added | MIT | |
 | `source/betaline.h` | shelf-3ds/betaline (ours) | MIT | |
 | `third_party/lua/` | Lua 5.4.7, [lua.org/ftp/lua-5.4.7.tar.gz](https://www.lua.org/ftp/lua-5.4.7.tar.gz) (sha256 matches lua.org's list), `src/` without `lua.c` and `luac.c` | MIT (in `lua.h`) | tarball 9fbf5e28ef86c69858f6d3d34eccc32e911c1a28b4120ff3e84aaa70cfbf1e30 |

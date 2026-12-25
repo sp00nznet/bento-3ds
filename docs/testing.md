@@ -19,6 +19,7 @@ user folder for the test.
 | `files` | Every button, awkward names, a stopped copy, the Trash, and the card compared byte for byte |
 | `clip` | The clipboard from Files to a Shell to the Editor; selecting, cutting and undo, checked in the saved file; a notice when a copy ends behind another window |
 | `tasks` | Four starts: an app that ends when asked, one that never does and must be dropped; a theme, a wallpaper and an app that starts with BENTO, once |
+| `chime` | Three starts: the splash and the startup chime, the chimes turned off and on in Settings, no chime when a program comes back to BENTO, and the exit chime played to its end |
 | `session` | Three starts: windows opened, brought back the same, and left closed after a bad start |
 | `boot` | `boot on`, an update and `boot off`, checked on the card |
 | `pkg` | Packages from a local HTTP server standing in for the share, with a hostile one that must be refused |

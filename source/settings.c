@@ -28,7 +28,8 @@ static const struct { const char *name; u32 c[PAL_N]; } THEMES[] = {
 static int theme, bright;             // bright: 1 to 5, or 0: as the console has it
 static char wall[128] = "dots";       // "dots", "plain", or a picture in WALLS
 static char starts[1300] = " ";       // the apps that start with BENTO: " irc music "
-bool set_h12, set_keep = true;
+bool set_h12, set_keep = true, set_chime = true, set_back;
+static bool leaving;
 static u64 changed;                   // when, if it isn't on the card yet
 
 static void paint(void) {
@@ -121,7 +122,8 @@ static bool starting(const char *name) { char k[40]; snprintf(k, sizeof k, " %.3
 static void save(void) {
 	static char b[SIZE + 1];
 	memset(b, '\n', SIZE);
-	int n = snprintf(b, SIZE, "theme=%s\nwallpaper=%s\nbrightness=%d\nclock=%d\nwindows=%s\nstart=%s", THEMES[theme].name, wall, bright, set_h12 ? 12 : 24, set_keep ? "yes" : "no", starts);
+	int n = snprintf(b, SIZE, "theme=%s\nwallpaper=%s\nbrightness=%d\nclock=%d\nchimes=%s\nback=%s\nwindows=%s\nstart=%s",
+		THEMES[theme].name, wall, bright, set_h12 ? 12 : 24, set_chime ? "yes" : "no", leaving ? "yes" : "no", set_keep ? "yes" : "no", starts);
 	b[n] = '\n';
 	changed = 0;
 	FILE *f = fopen(SET, "r+b");
@@ -143,11 +145,14 @@ void settings_load(void) {   // before anything is drawn
 		else if (!strcmp(l, "wallpaper") && *v && !strpbrk(v, "/\\:")) snprintf(wall, sizeof wall, "%s", v);
 		else if (!strcmp(l, "brightness")) bright = *v >= '1' && *v <= '5' ? *v - '0' : 0;
 		else if (!strcmp(l, "clock")) set_h12 = !strcmp(v, "12");
+		else if (!strcmp(l, "chimes")) set_chime = strcmp(v, "no");
+		else if (!strcmp(l, "back")) set_back = !strcmp(v, "yes");
 		else if (!strcmp(l, "windows")) set_keep = strcmp(v, "no");
 		else if (!strcmp(l, "start")) snprintf(starts, sizeof starts, " %s", v + strspn(v, " "));
 	}
 	if (f) fclose(f);
 	if (starts[strlen(starts) - 1] != ' ') strncat(starts, " ", sizeof starts - strlen(starts) - 1);   // edited by hand
+	if (set_back) changed = osGetTime();   // for this start only
 	paint();
 	if (bright) brightness(bright);
 	wall_load();
@@ -171,6 +176,9 @@ void settings_tick(void) {   // once a frame
 	if (changed && osGetTime() - changed > 1000) save();
 }
 
+// ponytail: a console turned off inside that program starts BENTO without its chime once
+void settings_leave(void) { leaving = true; changed = 1; }
+
 void settings_exit(void) {
 	if (changed) save();
 	if (job.t) { threadJoin(job.t, U64_MAX); threadFree(job.t); }
@@ -178,15 +186,15 @@ void settings_exit(void) {
 }
 
 // ---- the window
-enum { R_THEME, R_WALL, R_BRIGHT, R_CLOCK, R_KEEP, R_BOOT, R_ABOUT, R_FIXED };   // then the installed apps
-static const char *ROWS[] = { "Colors", "Wallpaper", "Brightness", "Clock", "Windows come back", "Power on into BENTO", "About this console" };
+enum { R_THEME, R_WALL, R_BRIGHT, R_CLOCK, R_CHIME, R_KEEP, R_BOOT, R_ABOUT, R_FIXED };   // then the installed apps
+static const char *ROWS[] = { "Colors", "Wallpaper", "Brightness", "Clock", "Chimes", "Windows come back", "Power on into BENTO", "About this console" };
 static const char *HINTS[] = { "Left and Right change it", "yours go in 3ds/bento/wallpaper (JPEG, PNG)", "Left and Right change it", "Left and Right change it",
-	"holding L while BENTO starts skips it once", "A changes it, and says what it did", "A opens it" };
+	"a tune when BENTO starts, and one at Exit", "holding L while BENTO starts skips it once", "A changes it, and says what it did", "A opens it" };
 typedef struct {
 	int sel, top;
 	char (*walls)[128];
 	int nwalls;
-	bool boot, was_top, no_lcd;
+	bool boot, was_top, no_lcd, no_dsp;
 } Set;
 
 static int by_name(const void *a, const void *b) { return strcasecmp(a, b); }
@@ -226,6 +234,7 @@ static void set_draw(Win *w) {
 		case R_WALL: snprintf(v, sizeof v, "%s%s", wall, job.t ? " ..." : ""); break;
 		case R_BRIGHT: if (bright) snprintf(v, sizeof v, "%d of 5", bright); else strcpy(v, "as the console has it"); break;
 		case R_CLOCK: strcpy(v, set_h12 ? "12 hours" : "24 hours"); break;
+		case R_CHIME: strcpy(v, set_chime ? "yes" : "no"); break;
 		case R_KEEP: strcpy(v, set_keep ? "yes" : "no"); break;
 		case R_BOOT: strcpy(v, s->boot ? "yes" : "no"); break;
 		case R_ABOUT: v[0] = 0; break;
@@ -238,8 +247,8 @@ static void set_draw(Win *w) {
 	}
 	if (R_FIXED + 1 >= s->top) wtext(w, 1, R_FIXED + 1 - s->top < rows ? R_FIXED + 1 - s->top : -1, n > R_FIXED ? "Start with BENTO:" : "No apps installed to start with BENTO.", C_DIM);
 	const char *hint = s->sel < R_FIXED ? HINTS[s->sel] : "yes: it opens by itself when BENTO starts";
-	bool bad = (s->sel == R_WALL && pic_err[0]) || (s->sel == R_BRIGHT && s->no_lcd);
-	wtext(w, 1, rows, !bad ? hint : s->sel == R_WALL ? pic_err : "this console won't let BENTO change it", bad ? C_ALERT : C_DIM);
+	bool bad = (s->sel == R_WALL && pic_err[0]) || (s->sel == R_BRIGHT && s->no_lcd) || (s->sel == R_CHIME && s->no_dsp);
+	wtext(w, 1, rows, !bad ? hint : s->sel == R_WALL ? pic_err : s->sel == R_CHIME ? "no sound firmware: run DSP1 once" : "this console won't let BENTO change it", bad ? C_ALERT : C_DIM);
 }
 
 static void set_change(Set *s, int d) {   // d: 1 on, -1 back, 0 A
@@ -256,6 +265,7 @@ static void set_change(Set *s, int d) {   // d: 1 on, -1 back, 0 A
 	}
 	case R_BRIGHT: bright = (bright + by + 6) % 6; s->no_lcd = !brightness(bright); if (s->no_lcd) bright = 0; break;
 	case R_CLOCK: set_h12 = !set_h12; break;
+	case R_CHIME: set_chime = !set_chime; s->no_dsp = set_chime && !chime(true); break;   // on: this is it
 	case R_KEEP: set_keep = !set_keep; break;
 	case R_BOOT: if (!d) shell_open(s->boot ? "boot off" : "boot on"); return;
 	case R_ABOUT: if (!d) about_open(); return;
@@ -269,7 +279,7 @@ static void set_change(Set *s, int d) {   // d: 1 on, -1 back, 0 A
 		else if (strlen(starts) + strlen(k) < sizeof starts) strcat(starts, k + 1);
 	}
 	}
-	blog("settings: %s, wallpaper %s, brightness %d, clock %d, windows %d, start%s", THEMES[theme].name, wall, bright, set_h12 ? 12 : 24, set_keep, starts);
+	blog("settings: %s, wallpaper %s, brightness %d, clock %d, chimes %d, windows %d, start%s", THEMES[theme].name, wall, bright, set_h12 ? 12 : 24, set_chime, set_keep, starts);
 	changed = osGetTime();
 }
 

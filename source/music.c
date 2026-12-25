@@ -14,6 +14,8 @@
 #define STB_VORBIS_HEADER_ONLY
 #define STB_VORBIS_NO_PUSHDATA_API
 #include "stb_vorbis.c"   // the code is in vorbis.c
+#include "exit_pcm.h"
+#include "start_pcm.h"
 
 #define NBUF 3
 #define FRAMES 4096   // per buffer: about 0.1 s at 44.1 kHz
@@ -29,7 +31,7 @@ static volatile u64 played, len;   // frames
 static char err[96];
 static int hz, ch;
 static Thread th;
-static bool dsp_up;
+static bool dsp, dsp_up;        // the DSP is on; the player runs too
 static float vol = 2, glast = 1;   // vol: the gain the user picked (the 3DS speaker is quiet, podcasts quieter)
 #define VOL_FILE BENTO_DIR "/volume"
 
@@ -42,6 +44,34 @@ static u64 bps, start;          // MP3: bytes a second and where the audio start
 static mp3dec_ex_t mp3;
 static bool is_mp3;
 static stb_vorbis *ogg;
+
+static bool dsp_start(void) {   // by the first sound: a chime or a song
+	if (!dsp && (dsp = R_SUCCEEDED(ndspInit()))) ndspSetOutputMode(NDSP_OUTPUT_STEREO);
+	return dsp;
+}
+
+// ---- the chimes, on channel 1: 22050 Hz mono, made for both speakers (PROVENANCE.md)
+static ndspWaveBuf chime_wb;
+static s16 *chime_pcm;          // the DSP reads linear memory only
+
+bool chime(bool in) {
+	const u8 *d = in ? start_pcm : exit_pcm;
+	u32 size = in ? start_pcm_size : exit_pcm_size;
+	if (!dsp_start()) return false;
+	if (!chime_pcm && !(chime_pcm = linearAlloc(start_pcm_size > exit_pcm_size ? start_pcm_size : exit_pcm_size))) return false;
+	ndspChnReset(1);   // cuts the one before
+	ndspChnSetRate(1, 22050);
+	ndspChnSetFormat(1, NDSP_FORMAT_MONO_PCM16);
+	memcpy(chime_pcm, d, size);
+	DSP_FlushDataCache(chime_pcm, size);
+	memset(&chime_wb, 0, sizeof chime_wb);
+	chime_wb.data_pcm16 = chime_pcm;
+	chime_wb.nsamples = size / 2;
+	ndspChnWaveBufAdd(1, &chime_wb);
+	return true;
+}
+
+bool chime_over(void) { return chime_wb.status == NDSP_WBUF_DONE; }
 
 static void unload(void) {
 	ndspChnWaveBufClear(0);
@@ -221,14 +251,16 @@ void music_toggle(void) {
 }
 
 void music_exit(void) {
-	if (!dsp_up) return;
-	quit = true;
-	threadJoin(th, U64_MAX);
-	threadFree(th);
-	unload();
-	ndspExit();
+	if (dsp_up) {
+		quit = true;
+		threadJoin(th, U64_MAX);
+		threadFree(th);
+		unload();
+	}
+	if (dsp) ndspExit();
 	linearFree(pcm);
-	dsp_up = false;
+	linearFree(chime_pcm);
+	dsp = dsp_up = false;
 }
 
 // ---- Lua: bento.music.play(list[, i[, from seconds]]) status() pause([on]) stop() skip(n) seek(seconds) volume([%])
@@ -237,8 +269,7 @@ static int m_play(lua_State *L) {
 	int k = luaL_optinteger(L, 2, 1) - 1, cnt = luaL_len(L, 1);
 	luaL_argcheck(L, k >= 0 && k < cnt, 2, "no such song");
 	if (!dsp_up) {
-		if (R_FAILED(ndspInit())) { luaL_pushfail(L); lua_pushstring(L, "no sound firmware: run DSP1 once (it saves sdmc:/3ds/dspfirm.cdc)"); return 2; }
-		ndspSetOutputMode(NDSP_OUTPUT_STEREO);
+		if (!dsp_start()) { luaL_pushfail(L); lua_pushstring(L, "no sound firmware: run DSP1 once (it saves sdmc:/3ds/dspfirm.cdc)"); return 2; }
 		FILE *f = fopen(VOL_FILE, "r");
 		int pc;
 		if (f) { if (fscanf(f, "%d", &pc) == 1 && pc >= 25 && pc <= 400) vol = pc / 100.0f; fclose(f); }

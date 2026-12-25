@@ -43,14 +43,18 @@ not a new kernel (path C) or a Linux distro (path A; linux-3ds still lacks a dep
    (four color themes, a wallpaper, brightness, the clock, what starts with BENTO). A script that catches the
    interrupt and goes on (`while true do pcall(f) end`) used to freeze the desktop for good at Ctrl+C; now it's
    dropped after 3 s. And Lua runs several times faster (a loop 3.5 to 23 times, in Azahar): each 8 ms slice used to
-   go mostly on a chdir to the card. *Next*, the finish: a boot splash, a few UI sounds, a lock screen with a clock,
-   a screenshot button.
+   go mostly on a chdir to the card. *0.11.0*: a splash (a bento box that fills on the startup chime's notes; the
+   desktop opens on the last chord) and its reverse at Exit, with a chime each, off in Settings; quiet when a program
+   comes back to BENTO. *Next*, the rest of the finish: a few UI sounds, a lock screen with a clock, a screenshot
+   button.
 
 Later, when it should sit on the HOME Menu: a CIA build (makerom, as bone did) with a banner.
 
 Ideas next: IRC over TLS (6697) now that bento.tls exists; VNC's faster encodings (CopyRect, hextile) and the
 stylus as its mouse; an image viewer on canvases; a CIA build.
 
+Known gaps in 0.11.0: the chimes' loudness and the splash's timing are untried on a console; a console turned off inside a
+program that would come back to BENTO starts it without the chime once.
 Known gaps in 0.10.0: brightness is untried on a console (Azahar only says yes to it), and a console's own automatic
 brightness may fight it; notices aren't kept once they've gone; Tasks doesn't list downloads or how busy an app is;
 Stop waits for a transfer in the middle of `bento.get` as Ctrl+C does; pictures (canvas windows) can't be copied; the

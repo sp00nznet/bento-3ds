@@ -215,6 +215,11 @@ $(OUTPUT).elf	:	$(OFILES)
 	@echo $(notdir $<)
 	@$(bin2o)
 
+# the chimes in data/ (music.c)
+%.pcm.o	%_pcm.h :	%.pcm
+	@echo $(notdir $<)
+	@$(bin2o)
+
 # the misc-fixed BDF fonts in data/, parsed at startup (font.c)
 %.bdf.o	%_bdf.h :	%.bdf
 	@echo $(notdir $<)

@@ -106,6 +106,7 @@ static bool launch_check(const char *path, bool back, char *err, size_t n) {
 	if (R_FAILED(r)) { snprintf(err, n, "the loader said no (%08lx)", r); return false; }
 	snprintf(launch_path, sizeof launch_path, "%s", path);   // the main loop closes up and goes
 	blog("launch %s", path);
+	if (back || !strcasecmp(self_path, BOOT_3DSX)) settings_leave();
 	return true;
 }
 
@@ -259,10 +260,11 @@ static int act_w(Win *w) {   // how wide they are: up to six share the screen; 0
 	while (w && w->app->button && n < 6 && w->app->button(w, n, false)) n++;
 	return n ? n < 3 ? 106 : 320 / n : 0;
 }
-static bool apps_full;
+static bool apps_full, splashing;
 
 static void render(void) {
 	C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
+	if (splashing) { splash_draw(top, bot); C3D_FrameEnd(0); return; }
 	C2D_TargetClear(top, C_DESK);
 	C2D_SceneBegin(top);
 	wm_draw();
@@ -372,6 +374,7 @@ static u32 button_bit(const char *s) {
 
 static void auto_step(void) {
 	if (auto_at >= auto_n || drag_f >= 0 || osGetTime() < auto_wait_until) return;
+	if (splashing && strncmp(auto_lines[auto_at], "wait", 4) && strncmp(auto_lines[auto_at], "shot splash", 11)) return;   // the rest is for the desktop
 	static u64 idle_until;
 	if (!strncmp(auto_lines[auto_at], "idle", 4)) {
 		if (!idle_until) idle_until = osGetTime() + 60000;
@@ -435,6 +438,9 @@ int main(int argc, char **argv) {
 	settings_load();
 	font_init();
 	kbd_init();
+	splash_start(true);
+	splashing = true;
+	render();
 	blog("start: fonts %llu ms", osGetTime() - t0);
 	net_init();
 	blog("start: net %llu ms", osGetTime() - t0);
@@ -451,6 +457,17 @@ int main(int argc, char **argv) {
 	u64 last_frame = osGetTime();
 	while (aptMainLoop() && !quit_now) {
 		hidScanInput();
+		if (splashing) {   // the windows open behind it
+			if (hidKeysDown()) splash_end();
+			touching = hidKeysHeld() & KEY_TOUCH;   // the tap that skips it isn't one on the desktop
+			auto_step();
+			wm_tick();
+			shell_tick_bg();
+			splashing = splash_up();
+			render();
+			last_frame = osGetTime();
+			continue;
+		}
 		u32 adown = auto_down, down = hidKeysDown() | adown;
 		auto_down = 0;
 		circlePosition cp;
@@ -515,14 +532,25 @@ int main(int argc, char **argv) {
 		if (now - last_frame > 250) blog("slow frame: %llu ms (%d running, top: %s)", now - last_frame, shells_busy, wm_top() ? wm_top()->title : "-");
 		last_frame = now;
 	}
+	if (quit_now && ended) {   // Exit: not for HOME, the power button or a program, which won't wait
+		music_stop();
+		splash_start(false);
+		while (aptMainLoop() && (splashing = splash_up())) {
+			hidScanInput();
+			if (hidKeysDown()) splash_end();
+			auto_step();
+			render();
+		}
+	}
 	op_exit();
 	if (!ended) session_end();   // HOME, the power button, or a program starting: the windows come back next time
 	if (quit_now && !strcasecmp(self_path, BOOT_3DSX)) { blog("exit: to the HOME Menu"); aptClearChainloader(); }   // or the loader would start boot.3dsx again: us
+	settings_exit();   // before the log closes: it may have something to say
 	blog("quit");
 	beta_close();
 	if (logfile) fclose(logfile);
+	logfile = NULL;
 	while (nwins) wm_close(wins[0]);
-	settings_exit();
 	C2D_Fini();
 	C3D_Fini();
 	music_exit();
