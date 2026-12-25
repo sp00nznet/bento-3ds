@@ -1,10 +1,23 @@
 # BENTO
 
+![BENTO: a tiny desktop for your 3DS](docs/images/banner.png)
+
 A small desktop for the 3DS, in the spirit of Damn Small Linux: one homebrew app that takes over both screens with
 its own windows, taskbar, launcher and apps. It runs on top of the 3DS system software, so Wi-Fi, sound, the GPU and
 sleep keep working.
 
-![BENTO](docs/hero.gif)
+<p align="center">
+<a href="docs/images/desktop.png"><img src="docs/images/desktop.png" width="24%" alt="A desktop on two screens"></a>
+<a href="docs/images/music.png"><img src="docs/images/music.png" width="24%" alt="Music that plays on"></a>
+<a href="docs/images/apps.png"><img src="docs/images/apps.png" width="24%" alt="Install the apps you like"></a>
+<a href="docs/images/comics.png"><img src="docs/images/comics.png" width="24%" alt="Read comics"></a>
+<a href="docs/images/books.png"><img src="docs/images/books.png" width="24%" alt="Read books"></a>
+<a href="docs/images/code.png"><img src="docs/images/code.png" width="24%" alt="Write apps on the console"></a>
+<a href="docs/images/settings.png"><img src="docs/images/settings.png" width="24%" alt="Make it yours"></a>
+<a href="docs/images/tasks.png"><img src="docs/images/tasks.png" width="24%" alt="See what's running"></a>
+</p>
+
+Also on itch.io: **[sp00nz.itch.io/bento](https://sp00nz.itch.io/bento)**
 
 **On this page:** [Install](#install) · [Using it](#using-it) · [Built in](#built-in) · [Packages](#packages) ·
 [Power on into BENTO](#power-on-into-bento) · [Build](#build)
@@ -15,7 +28,8 @@ sleep keep working.
 ## Install
 
 1. You need a 3DS or 2DS with [Luma3DS](https://github.com/LumaTeam/Luma3DS) and the Homebrew Launcher.
-2. Copy `bento.3dsx` from the [latest release](https://github.com/sp00nznet/bento-3ds/releases) to `sdmc:/3ds/`.
+2. Copy `bento.3dsx` from the [latest release](https://github.com/sp00nznet/bento-3ds/releases) or
+   [itch.io](https://sp00nz.itch.io/bento) to `sdmc:/3ds/`.
 3. For music, podcasts and BENTO's chimes, run DSP1 once. It saves the sound firmware as `sdmc:/3ds/dspfirm.cdc`.
 4. Start BENTO, open **Packages** in the menu and install what you like: `pkg install music`.
 

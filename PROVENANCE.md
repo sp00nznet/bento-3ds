@@ -13,6 +13,7 @@
 | `third_party/libnfs-3ds/` | shelf-3ds `third_party/libnfs-3ds` (ours): Makefile, config.h, compat3ds.c/h | MIT | |
 | `third_party/minimp3/` | [lieff/minimp3](https://github.com/lieff/minimp3) @ 48e3a08: `minimp3.h`, `minimp3_ex.h`, `LICENSE` | CC0 1.0 (public domain) | minimp3.h eb4b44812cfe77a358aa1820462cc877473a8d97206009ebecd18b60a123875a, minimp3_ex.h ec1240ad4f29961ed83a9da160fcb190ce2253b618aaae36dfbd7bab4d5eedcf |
 | `third_party/stb/stb_vorbis.c` | [nothings/stb](https://github.com/nothings/stb) @ 6b5799b, v1.25 | public domain or MIT, your choice (end of the file) | 97a8febc738e6a29fafc8d8bc557c7f17ad3db7ba6544485f59395cc6008b764 |
+| `docs/images/` | BENTO's own screens, showing *The Great Wave off Kanagawa* (Hokusai, about 1831) and a *Little Nemo in Slumberland* page (Winsor McCay, New York Herald, 1905), both from Wikimedia Commons, and the opening of *Alice's Adventures in Wonderland* (Lewis Carroll, 1865) | the works shown are public domain | |
 | `common.mk` | devkitPro's 3DS application template, via gibson-pocket-3ds (SOURCES and INCLUDES made overridable) | devkitPro examples (public domain) | |
 
 Linked from devkitPro's 3DS portlibs (the `devkitpro/devkitarm` image), not kept in this repo; their licences ask
